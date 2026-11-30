@@ -119,12 +119,39 @@ year's NSW public holidays or that Christmas's shutdown dates: the run
 itself only says so in its own log, which nobody reads on a scheduled
 Monday.
 
-On the server, a Claude desktop scheduled task ("Monday BA draft check",
-since 27 Nov 2026) runs it at 7 am each Monday, adds one line to
-`runtime\permit-officer\logs\ba-weekly-status.log` and sends one
-notification either way, so a check that did not run is noticed too. It
-runs only while the Claude app is open on the server (otherwise at its next
-launch) and changes nothing.
+**The status email.** A second Windows scheduled task ("Transpire - BA
+report status email", since 30 Nov 2026) runs the check at 7 am each
+Monday, Tuesday and Wednesday through `ba_weekly_status_mail.ps1`, adds one
+line to `runtime\permit-officer\logs\ba-weekly-status.log` and emails the
+result: the subject says `BA draft OK` or `BA draft needs you` with the
+first reason, the body is the check as printed. Monday's email goes either
+way, so a Monday with no email means the check itself did not run;
+Tuesday's and Wednesday's go only when something needs a person. Like the
+draft task it runs with a stored password, so nobody has to be signed in
+and the Claude app does not have to be open. It changes nothing else.
+
+Who it goes to is in `runtime\permit-officer\state\ba-status-mail.json`
+(git-ignored; `"to"` is a list of addresses, `"from"` one of the company's
+own). With nothing else set, the mail goes straight to the company's
+Microsoft 365 mail server, which takes mail for the company's own addresses
+without a sign-in; the script's header lists the keys for another mail
+server. To set it up, from the `Z:` checkout (`-Test` sends one test email;
+check it did not land in Junk):
+
+```
+pwsh job-roles\permit-officer\scripts\ba_weekly_status_mail.ps1 -Test
+pwsh job-roles\permit-officer\scripts\register_ba_status_mail_task.ps1 -Show
+pwsh job-roles\permit-officer\scripts\register_ba_status_mail_task.ps1
+```
+
+When the email cannot be sent, the log line ends `EMAIL NOT SENT` with the
+reason and the task's last result is 6 (7: the settings file is missing).
+A changed password for the task's account stops this task as it stops the
+draft task: run both register scripts again.
+
+It replaces the Claude desktop scheduled task ("Monday BA draft check",
+27 Nov 2026), which ran only while the Claude app was open on the server
+and whose notification showed only on the server's desktop.
 
 **No draft on a Monday?** Run the status check first. Then:
 
