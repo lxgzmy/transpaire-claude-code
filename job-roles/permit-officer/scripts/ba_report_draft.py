@@ -59,6 +59,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+import mail_evidence
 import safe_files
 import xlsx_min
 from ba_report_parse import EPOCH, ITEMS_SHEET, ITEMS_SHEET_HEADERS, norm_item, officer_edits, parse_report
@@ -822,14 +823,18 @@ def _resolve_sticky(report_value, entry, ai_key, val_key, src_key):
 
 
 # ------------------------------------------------------------------ ageing
-def age_item(item, entry, snapshot, asof, since, submit_for_ba_iso):
+def age_item(item, entry, snapshot, asof, since, submit_for_ba_iso, emails=None):
     """Fill assigned_to / tier / date_submitted / days / flag on one item.
 
     ``entry`` is the state dict for the item (mutated). ``item`` carries any
     officer values read back from last week's Items sheet (or v0.2 L-O columns).
+    ``emails``: the job's emails from the mailbox file (mail_evidence), when there is one.
     """
     fam = family_of(item["name"])
     flags = []
+    mail = mail_evidence.for_item(emails, fam, asof)
+    item.pop("email_date", None)
+    item.pop("email_outcome", None)
     column_since = item.get("column_since")
     stage, stage_how = item_stage(fam, item, snapshot)
 
@@ -917,6 +922,23 @@ def age_item(item, entry, snapshot, asof, since, submit_for_ba_iso):
                     flags.append(f"date submitted is from a document filed on or before the BA lodgement "
                                  f"({_ddmmyyyy(submit_for_ba_iso)}); officer to confirm, or correct it "
                                  f"if the RFI asked for it again")
+        if not submitted and mail and not item.get("resolved"):
+            # OSC has no dated step for the item, so the oldest email about it on this job dates it
+            # (issue #136). It is never taken on trust: the date is flagged for her to confirm.
+            # She is asked once per email: a date she has seen and left alone is not asked about again.
+            first = mail[0]
+            submitted, dsrc = first["received"], f"email: {mail_evidence.words(first)} received"
+            asked = f"{first['received']} {first['subject']}"
+            if entry.get("email_date_asked") != asked:
+                entry["email_date_asked"] = asked
+                item["email_date"] = first
+                flags.append(f"date submitted is from an email received {_ddmmyyyy(first['received'])} "
+                             f"({mail_evidence.words(first)}), as OSC has no dated step; officer to confirm")
+        if (not submitted and not item.get("resolved") and entry.get("date_submitted")
+                and (entry.get("date_source") or "").startswith("email:")):
+            # A week with no mailbox file, or one the email has dropped out of, keeps the date the
+            # email gave: it must not jump back to the first sighting.
+            submitted, dsrc = entry["date_submitted"], entry["date_source"]
         if not submitted and echo:
             submitted, dsrc = echo, "carried"
         if not submitted:
@@ -958,6 +980,18 @@ def age_item(item, entry, snapshot, asof, since, submit_for_ba_iso):
             item["overtaken"] = {"on": step_on, "step": step, "as_at": as_at}
             flags.append(f"OSC shows {step} on {_ddmmyyyy(step_on)}, after your entries on the "
                          f"{_ddmmyyyy(as_at)} draft; officer to check Assigned to and Notes still hold")
+    # ---- an email that reads as the outcome never resolves the item: only OSC or her Date resolved
+    # does. It is pointed out, so an approval sitting in the mailbox is filed and not carried as open.
+    if not item.get("resolved"):
+        outcomes = [e for e in mail if mail_evidence.looks_like_outcome(e["subject"])
+                    and (not submitted or e["received"] >= submitted)]
+        asked = f"{outcomes[-1]['received']} {outcomes[-1]['subject']}" if outcomes else None
+        if outcomes and entry.get("email_outcome_asked") != asked:
+            entry["email_outcome_asked"] = asked
+            last = outcomes[-1]
+            item["email_outcome"] = last
+            flags.append(f"an email received {_ddmmyyyy(last['received'])} may be the outcome "
+                         f"({mail_evidence.words(last)}); officer to check, and file it in OSC if so")
     if flags:
         item["flagged"] = True
 
@@ -1032,9 +1066,12 @@ def claim_state(jstate, listed):
 
 
 # ------------------------------------------------------------------ draft
-def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, jobs=None, edited=None, drafted=None):
+def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, jobs=None, edited=None, drafted=None,
+                mail=None):
     """``edited``: last week's draft as the officer left it (her Items-sheet changes are read from it,
-    compared with ``drafted``, the same draft as written; default: that file in ``out_dir``)."""
+    compared with ``drafted``, the same draft as written; default: that file in ``out_dir``).
+    ``mail``: the mailbox file (mail_evidence.MAIL_FILE), when one has been fetched; without it, or
+    with a stale one, the draft is made from OSC alone."""
     asof = asof or date.today().isoformat()
     prev = parse_report(prev_path)
     prev_date = None
@@ -1087,6 +1124,13 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
     out_rows = [[(c["header"], xlsx_min.S_HEADER) for c in columns]]
     items_rows = [[(h, xlsx_min.S_HEADER) for h in ITEMS_SHEET_HEADERS]]
     seen_jobs = set()
+    all_mail, mail_note = mail_evidence.load(mail, since)
+    if mail_note:
+        evidence["notes"].append(mail_note)
+    # Only the rows the draft works on are matched, and an email that fits two of them goes to neither.
+    mail_by_job = mail_evidence.by_job(all_mail, {
+        str(r["job_no"]): r.get("address") for r in prev["rows"]
+        if pilot is None or str(r["job_no"]) in pilot}) if all_mail else {}
 
     for row in prev["rows"]:
         job_no = str(row["job_no"])
@@ -1312,7 +1356,7 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
         submit_iso = row["submit_for_ba"]["date"]
         for item in items_out + resolved_out + col_out + col_resolved:
             entry = jstate.setdefault(item["key"], {})
-            age_item(item, entry, snapshot, asof, since, submit_iso)
+            age_item(item, entry, snapshot, asof, since, submit_iso, emails=mail_by_job.get(job_no))
             item["officer_note"] = entry.get("officer_note")
             for f in item.get("age_flags", []):
                 job_ev["flags"].append(f"item \"{item['name']}\": {f}")
@@ -1424,6 +1468,14 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
             if i.get("lodgement_doc") and not i.get("resolved"):
                 notes.append("date submitted is from a document filed with the BA application or before it, "
                              "so it may be the original: please confirm or correct")
+            if i.get("email_date") and not i.get("resolved"):
+                e = i["email_date"]
+                notes.append(f"date submitted is from an email received {_ddmmyyyy(e['received'])} "
+                             f"({mail_evidence.words(e)}): please confirm or correct")
+            if i.get("email_outcome") and not i.get("resolved"):
+                e = i["email_outcome"]
+                notes.append(f"an email received {_ddmmyyyy(e['received'])} may be the outcome "
+                             f"({mail_evidence.words(e)}): please check, and file it in OSC if so")
             if i["flag"] == "NOT SUBMITTED":
                 notes.append("not yet submitted (from your Items sheet) — type the date once it goes out")
             if i.get("flagged") and not i.get("resolved"):
@@ -1535,12 +1587,14 @@ def main(argv):
     ap.add_argument("--jobs", help="comma-separated pilot job numbers; other rows carry forward verbatim")
     ap.add_argument("--edited", help="last week's draft as the officer left it (her Items-sheet changes)")
     ap.add_argument("--drafted", help="that draft as written (default: the same file name in --out)")
+    ap.add_argument("--mail", help="the mailbox file (state\\mail\\inbox.json), when one has been fetched")
     args = ap.parse_args(argv)
     jobs = [j for j in (args.jobs or "").split(",") if j.strip()] or None
     try:
         draft, ev_md, evidence = build_draft(
             args.prev, args.snapshots, args.out,
-            asof=args.asof, state_dir=args.state, jobs=jobs, edited=args.edited, drafted=args.drafted)
+            asof=args.asof, state_dir=args.state, jobs=jobs, edited=args.edited, drafted=args.drafted,
+            mail=args.mail)
     except (StateError, DraftInputError) as exc:
         print(f"stopped: {exc}", file=sys.stderr)
         return 2
