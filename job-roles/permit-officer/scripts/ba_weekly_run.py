@@ -63,6 +63,7 @@ from pathlib import Path
 HERE = Path(os.path.abspath(__file__)).parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
+import mail_evidence  # noqa: E402
 import safe_files  # noqa: E402
 from ba_report_draft import DraftInputError, StateError, STATE_FILE, STATE_PREVIOUS, build_draft  # noqa: E402
 from ba_report_parse import officer_edits, parse_report  # noqa: E402
@@ -448,7 +449,8 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
         before_first.write_text(current.read_text(encoding="utf-8") if current.exists() else "{}", encoding="utf-8")
     draft, ev_md, evidence = build_draft(base, snap_dir, outputs, asof=asof.isoformat(), state_dir=state,
                                          jobs=jobs, edited=edited if use_edits else None,
-                                         drafted=drafted if use_edits else None)
+                                         drafted=drafted if use_edits else None,
+                                         mail=state / "mail" / mail_evidence.MAIL_FILE)
     lap("draft")
     # The kept copy is what next week's read-back compares her edits with, even if this Monday is re-run.
     delivered = deliver([Path(draft), Path(ev_md)], drop, outputs / "delivered", force=force)

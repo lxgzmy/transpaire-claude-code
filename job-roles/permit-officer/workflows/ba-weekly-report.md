@@ -393,9 +393,36 @@ Regression: `python ../scripts/regress_ba_report.py` (synthetic data only).
 3. **Mailbox access — CLEARED (14 Sep 2026); wiring PENDING.** The owner
    nominated the permits mailbox for NSW certifier correspondence, IT
    granted the AI account read-only access, and an `outlook_email_search`
-   scoped to that mailbox was verified working on 22 Oct 2026. The pilot
-   still runs from OSC alone: extending the snapshot with an `emails`
-   array and adding `done_emails` evidence to `FAMILIES` is a separate PR.
+   scoped to that mailbox was verified working on 22 Oct 2026.
+   **The drafter side is built (issue #136, 3 Dec 2026); nothing fetches
+   the mailbox for the Monday run yet, so live drafts still come from OSC
+   alone.** How it works:
+   - The draft reads `runtime\permit-officer\state\mail\inbox.json` when it
+     is there and was fetched on or after the base report's day
+     (`scripts/mail_evidence.py` gives the file's shape). No file, a stale
+     one or an unreadable one never stops the draft.
+   - An email belongs to a job when its subject carries the job's street
+     number and street name. Job numbers are not quoted in this mail. An
+     email that fits two jobs in the draft goes to neither.
+   - An email belongs to an item when its subject matches the item's
+     family rule. Only the subject, the day received and the sender's name
+     are used; bodies are not read.
+   - Where OSC has no dated step, the oldest such email dates the item,
+     flagged for the officer to confirm. She is asked once per email. OSC
+     evidence and her own date always outrank it.
+   - A subject that reads as the outcome (an approval, a determination) is
+     pointed out for her to check and file in OSC. An email never resolves
+     an item.
+
+   Still needed before it is live, both with IT (checked 3 Dec 2026):
+   - **An unattended way to fetch the mailbox.** The read access is a
+     Claude connector, which only works inside a Claude session. The 06:30
+     task has no sign-in to the mailbox.
+   - **More than the Inbox.** The AI account sees the Inbox only: text
+     search is refused, Sent Items is out of reach, and the Inbox held
+     about 19 emails in ten days, so mail filed into other folders is out
+     of reach as well. What goes out to the certifier or council cannot be
+     dated from the Inbox.
 
 ## Success measure
 

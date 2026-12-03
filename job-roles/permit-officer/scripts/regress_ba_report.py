@@ -101,6 +101,7 @@ import ba_weekly_run
 from ba_weekly_run import (NOTICE_NAME, REPORT_NAME, RUN_LOG, SCHEDULE_DAYS, SCHEDULE_TIMES, VENV_PYTHON, RunError,
                            _summary, draft_monday, drafted_jobs, find_base, find_last_draft, finish_self_check,
                            last_week_score, run, verify_delivered, weekly)
+import mail_evidence
 import safe_files
 from compare_ba_report import compare
 import nsw_holidays
@@ -1242,6 +1243,117 @@ def ongoing_checks(tmp, check):
           "Calendar: holidays and shutdown dates in hand" in out and "- Calendar:" not in out, out)
 
 
+def mail_evidence_checks(tmp, check):
+    """28. Mailbox evidence (issue #136). The draft reads a mailbox file when one has been fetched and
+    works from OSC alone when not. An email is tied to a job by the street number and name in its
+    subject, and to an item by the item's family rule. It dates an item OSC has no dated step for, and
+    points out a subject that reads as the outcome; it never resolves an item, and never outranks OSC or
+    what she typed. Every email here is made up."""
+    key = mail_evidence.address_key
+    check("mail: the street number and name are read from a report address, never the lot number",
+          key("Lot 81, 12 Sample Road, NOWHERE NSW 0000") == ("12", ["SAMPLE"])
+          and key("Lot 11, (31) Old Sample Street, NOWHERE QLD 0000") == ("31", ["OLD", "SAMPLE"])
+          and key("Lot 5 Sample Estate, NOWHERE NSW 0000") is None,
+          str((key("Lot 81, 12 Sample Road, NOWHERE NSW 0000"), key("Lot 11, (31) Old Sample Street, NOWHERE QLD 0000"))))
+    k = key("Lot 81, 12 Sample Road, NOWHERE NSW 0000")
+    fits = mail_evidence.subject_fits
+    check("mail: a subject fits however the street type is written, with or without the lot",
+          fits("RE: Request for Information for Lot 81 - 12 Sample Road, NOWHERE", k)
+          and fits("FW: 2600001 - 12 sample rd - Section 68 Application", k)
+          and fits("S307 cert 12 Sample Road Nowhere", k))
+    check("mail: another number, another street, or the lot number alone do not fit",
+          not fits("112 Sample Road - S68", k) and not fits("12 Example Road - S68", k)
+          and not fits("Lot 81 Sample Road - S68", k) and not fits("1/12 Sample Road", k)
+          and not fits("FOLLOW UP RFI ETA", k))
+    two = mail_evidence.by_job(
+        [{"received": "2026-10-01", "subject": "12 Sample Road - S68", "sender": "", "attachments": False}],
+        {"90081": "Lot 81, 12 Sample Road, NOWHERE NSW 0000", "90082": "Lot 82, 12 Sample Road, ELSEWHERE NSW 0000"})
+    check("mail: an email that fits two jobs in the draft is given to neither", two == {"90081": [], "90082": []}, str(two))
+    out = mail_evidence.looks_like_outcome
+    check("mail: an approval reads as an outcome; an application, a request, a follow-up or an invoice does not",
+          out("RE: Section 68 Approval - 12 Sample Road") and out("Notice of Determination 12 Sample Road")
+          and not out("12 Sample Road - Section 68 Application") and not out("FOLLOW UP: S68 approval ETA")
+          and not out("Invoice for S307 certificate") and not out("Request for Information"))
+
+    snaps, state2 = tmp / "snaps-mail", tmp / "state-mail"
+    snaps.mkdir()
+    mail2 = state2 / "mail" / mail_evidence.MAIL_FILE
+    mail2.parent.mkdir(parents=True)
+
+    def week2(base_name, asof, g, fetched=None, rows=(), docs=(), out="out-mail", state=None):
+        """One Monday for job 90081 (and 90083, which no email names). ``fetched`` None: no mailbox file."""
+        if fetched:
+            mail2.write_text(json.dumps({"fetchedAtUtc": f"{fetched}T19:00:00Z", "folders": ["Inbox"], "emails": [
+                {"receivedDateTime": f"{d}T01:00:00Z", "subject": s, "senderName": "Synth Council",
+                 "hasAttachments": True} for d, s in rows]}), encoding="utf-8")
+        base = tmp / base_name
+        xlsx_min.write_xlsx(base, [[(h, xlsx_min.S_HEADER) for h in HEADER],
+                                   row16("90081", "Lot 81, 12 Sample Road, NOWHERE NSW 0000", serial("2026-07-01"),
+                                         serial("2026-07-20"), "", g),
+                                   row16("90083", "Lot 83, 83 Sample Road, NOWHERE NSW 0000", serial("2026-07-01"),
+                                         serial("2026-07-20"), "", "PENDING S68 APPROVAL")])
+        for job in ("90081", "90083"):
+            (snaps / f"{job}.json").write_text(json.dumps({
+                "retrievedAtUtc": f"{asof}T00:00:00Z", "contractNumber": job, "activities": [], "alerts": [],
+                "documents": list(docs) if job == "90081" else []}), encoding="utf-8")
+        draft, _, ev = build_draft(base, snaps, tmp / out, asof=asof, state_dir=state or state2,
+                                   jobs=["90081", "90083"], mail=mail2)
+        return items_rows(draft), ev
+
+    g = "PENDING S68 APPROVAL, S307 APPROVAL, DRIVEWAY APPLICATION"
+    rows0, ev0 = week2("BA REPORT - 05.10.2026.xlsx", "2026-10-12", g, out="out-mail0", state=tmp / "state-mail0")
+    check("mail: with no mailbox file the draft is made from OSC alone and says nothing about mail",
+          "assumed" in str(rows0[("90081", "S68 APPROVAL")].get("Draft notes"))
+          and not any("mail" in n for n in ev0["notes"]), str(ev0["notes"]))
+
+    inbox = [("2026-09-22", "FW: 2600001 - 12 Sample Rd - Section 68 Application"),
+             ("2026-09-30", "RE: 12 Sample Road - Section 68 Application - further information"),
+             ("2026-10-08", "RE: Section 68 Approval - 12 Sample Road NOWHERE"),
+             ("2026-10-09", "Driveway application 12 Sample Road"),
+             ("2026-10-20", "S307 certificate - 12 Sample Road"),          # after the draft's day
+             ("2026-10-07", "RE: Section 68 Approval - 99 Other Road")]    # another job's
+    docs = [doc(1, "PORTAL LODGEMENT - DRIVEWAY APPLICATION", "2026-09-15")]
+    rows1, ev1 = week2("BA REPORT - 05.10.2026.xlsx", "2026-10-12", g, "2026-10-11", inbox, docs)
+    s68, s307, dwy = (rows1[("90081", n)] for n in ("S68 APPROVAL", "S307 APPROVAL", "DRIVEWAY APPLICATION"))
+    check("mail: an item OSC has no dated step for is dated from the oldest email about it on that job",
+          s68.get("Date submitted") == "22/09/2026" and "email received 22/09/2026" in str(s68.get("Draft notes"))
+          and "please confirm or correct" in str(s68.get("Draft notes")) and str(s68.get("Assigned to")).startswith("⚠"),
+          str(s68))
+    check("mail: ... its days count from that date, and the evidence file cites the email",
+          str(s68.get("Days outstanding")) == str(business_days("2026-09-22", "2026-10-12"))
+          and any("Section 68 Application" in f and "officer to confirm" in f for f in ev1["jobs"][0]["flags"]),
+          str((s68.get("Days outstanding"), ev1["jobs"][0]["flags"])))
+    check("mail: a later subject that reads as the outcome is pointed out, and the item stays open",
+          "may be the outcome" in str(s68.get("Draft notes")) and "08/10/2026" in str(s68.get("Draft notes"))
+          and not s68.get("Date resolved") and s68.get("Flag") in ("YELLOW", "RED"), str(s68))
+    check("mail: an email dated after the draft's day is not used",
+          "email" not in str(s307.get("Draft notes")) and "assumed" in str(s307.get("Draft notes")), str(s307))
+    check("mail: OSC evidence outranks an email",
+          dwy.get("Date submitted") == "15/09/2026" and "email" not in str(dwy.get("Draft notes")), str(dwy))
+    check("mail: another job's emails, and a job with none, are untouched",
+          "email" not in str(rows1[("90083", "S68 APPROVAL")].get("Draft notes")), str(rows1[("90083", "S68 APPROVAL")]))
+    check("mail: the evidence says when the mailbox was read, which folders, and how many emails",
+          any(n == "mailbox read 2026-10-11 (Inbox): 6 email(s) on file" for n in ev1["notes"]), str(ev1["notes"]))
+
+    rows2, ev2 = week2("BA REPORT - 12.10.2026.xlsx", "2026-10-19", g, "2026-10-18", inbox, docs)
+    s68b = rows2[("90081", "S68 APPROVAL")]
+    check("mail: she is asked once per email; the next draft keeps the date without asking again",
+          s68b.get("Date submitted") == "22/09/2026" and "please confirm" not in str(s68b.get("Draft notes"))
+          and "may be the outcome" not in str(s68b.get("Draft notes")), str(s68b))
+    rows3, ev3 = week2("BA REPORT - 19.10.2026.xlsx", "2026-10-26", g, "2026-10-13", inbox, docs)
+    check("mail: a mailbox file fetched before the base report is not used and the evidence says so; "
+          "the date an email gave earlier is kept",
+          any("not used, this draft uses OSC only" in n for n in ev3["notes"])
+          and rows3[("90081", "S68 APPROVAL")].get("Date submitted") == "22/09/2026", str(ev3["notes"]))
+    mail2.write_text("{not json", encoding="utf-8")
+    try:
+        _, ev4 = week2("BA REPORT - 26.10.2026.xlsx", "2026-11-02", g)
+        check("mail: an unreadable mailbox file never stops the draft",
+              any("could not be read" in n for n in ev4["notes"]), str(ev4["notes"]))
+    except Exception as exc:  # noqa: BLE001 - the draft must come out whatever the file holds
+        check("mail: an unreadable mailbox file never stops the draft", False, repr(exc))
+
+
 def hardening_checks(tmp, check, snapshot_tests=None):
     """22. Fewer silent misses, and a quicker check for her: each row says what changed since the draft
     she checked; a day count in her note that differs from the row's limit is raised; her Save As copy
@@ -1878,6 +1990,7 @@ def main():
         wrapper_checks(tmp, check)
         ongoing_checks(tmp, check)
         hardening_checks(tmp, check, snapshot_tests)
+        mail_evidence_checks(tmp, check)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
