@@ -8,8 +8,8 @@ Discovery completed 20 Aug 2026 (AI-consultation session with the permit
 officer), business-owner review 21 Aug 2026 (**NSW approvals first**).
 Proof-of-concept, draft-first. The workflows below read only; since 23 Oct
 2026 Claude may also keep the building-approval record in OSC on the
-officer's yes (`workflows/osc-updates.md`; built, with its first live use
-on a test job still to run, issue #84). Three workflows, in build order:
+officer's yes (`workflows/osc-updates.md`; built and not yet used, and the
+first use goes on a test job). Three workflows, in build order:
 
 1. **Weekly BA report pre-population** (pipeline v0.4; pilot on jobs
    26029, 26052, 26001 per issue #29, week 1 on 2 Nov 2026, and 26044 from
