@@ -273,8 +273,9 @@ Config        OSC_* settings in the git-ignored production.env; nothing in the r
 ### Tools
 
 - `osc_token_info` *(read)* — environment, granted scope, write switch, and a
-  live-data check (`live_check`: the newest job's date; over 30 days old means
-  a stale copy, and no write goes ahead).
+  live-data check (`live_check`: the newest job's date and, when that is over 30 days old,
+  the last activity tick; both over 30 days old means a stale copy, and no
+  write goes ahead).
 - `osc_list_endpoints`, `osc_describe_endpoint` *(read)* — the OpenAPI spec.
 - `osc_get` *(read)* — GET any endpoint; OData query params and body-filter GETs.
 - `osc_prepare_write` *(read)* — checks a change and words its confirmation;

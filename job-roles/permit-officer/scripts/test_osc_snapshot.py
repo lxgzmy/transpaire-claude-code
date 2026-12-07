@@ -88,5 +88,42 @@ class Snapshot(unittest.TestCase):
         self.assertTrue(1 < c.most <= snap.PARALLEL, c.most)
 
 
+def _ago(days):
+    return (snap.datetime.now(snap.timezone.utc) - snap.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+class InUse(FakeClient):
+    """The newest job's age and the last activity tick's age, in days (None: no tick date at all)."""
+
+    def __init__(self, job_days, tick_days):
+        super().__init__()
+        self.job_days, self.tick_days = job_days, tick_days
+
+    def answer(self, path, params):
+        if path == "/api/Jobs":
+            return {"ok": True, "data": {"value": [{"contractNumber": "90001", "createdOnUtc": _ago(self.job_days)}]}}
+        tick = None if self.tick_days is None else _ago(self.tick_days)
+        return {"ok": True, "data": {"value": [{"completionDateLastUpdatedOnUtc": tick}]}}
+
+
+class LiveCheck(unittest.TestCase):
+    def test_a_recent_job_is_enough_and_costs_one_read(self):
+        c = InUse(job_days=3, tick_days=0)
+        live = run(lambda: snap.live_check(c, 30))
+        self.assertEqual((live["age_days"], c.calls), (3, 1))
+        self.assertNotIn("idle_days", live)
+
+    def test_a_quiet_month_for_new_jobs_is_not_a_frozen_copy(self):
+        # 7 Dec 2026: newest job 31 days old, activities ticked that morning; the run must go on.
+        c = InUse(job_days=31, tick_days=0)
+        live = run(lambda: snap.live_check(c, 30))
+        self.assertEqual((live["age_days"], live["idle_days"], c.calls), (31, 0, 2))
+
+    def test_a_frozen_copy_still_stops_the_snapshot(self):
+        for tick_days in (53, None):
+            with self.assertRaisesRegex(snap.SnapshotError, "frozen copy"):
+                run(lambda: snap.live_check(InUse(job_days=53, tick_days=tick_days), 30))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

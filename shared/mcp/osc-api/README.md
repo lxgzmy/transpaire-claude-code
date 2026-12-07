@@ -215,7 +215,8 @@ Regions, locations, statutory requirements, document types, defect categories, w
 
 ### Auth / diagnostics
 `osc_token_info` shows the environment, the credential's granted scope and
-token expiry, the write switch, and `live_check` (the newest job's date).
+token expiry, the write switch, and `live_check` (the newest job's date and, when that is over 30 days old, the last
+activity tick: a quiet month for new jobs is not a stale copy).
 
 ## Write safety (human-in-the-loop)
 

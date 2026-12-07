@@ -713,7 +713,12 @@ class Gate:
         return table
 
     async def live_check(self, force: bool = False) -> dict[str, Any]:
-        """Is this the OnSite Companion staff use, or a frozen copy? Judged by the newest job."""
+        """Is this the OnSite Companion staff use, or a frozen copy?
+
+        Judged by the newest job and, when that is old, by the last time anyone ticked an activity.
+        A quiet month for new jobs is not a frozen copy: on 7 Dec 2026 the newest job was 31 days
+        old while activities had been ticked that morning, and the newest job alone refused every
+        change. A frozen copy has neither a recent job nor a recent tick."""
         now = time.monotonic()
         if self._live and not force and now - self._live[0] < 600:
             return self._live[1]
@@ -725,13 +730,27 @@ class Gate:
         if created is None:
             result = {"live": False, "reason": "OnSite Companion returned no job to date-check."}
         else:
+            limit = self.config.stale_after_days
             age = (datetime.now(timezone.utc) - created).days
-            result = {"live": age <= self.config.stale_after_days, "newest_job_created": created.date().isoformat(),
+            result = {"live": age <= limit, "newest_job_created": created.date().isoformat(),
                       "age_days": age, "newest_contract": rows[0].get("contractNumber")}
             if not result["live"]:
+                ticks = self._rows(await self._get(
+                    "/api/JobActivities", {"$orderby": "completionDateLastUpdatedOnUtc desc", "$top": 1,
+                                           "$select": "completionDateLastUpdatedOnUtc"}, None,
+                    "latest activity tick"))
+                ticked = _parse_dt(ticks[0].get("completionDateLastUpdatedOnUtc")) if ticks else None
+                if ticked is not None:
+                    idle = (datetime.now(timezone.utc) - ticked).days
+                    result.update(live=idle <= limit, last_activity_ticked=ticked.date().isoformat(),
+                                  idle_days=idle)
+            if not result["live"]:
+                seen = (f" and the last activity was ticked on {fmt_date(ticked)}, {idle} days ago"
+                        if ticked is not None else " and no activity has a tick date")
                 result["reason"] = (
                     f"The newest job in this OnSite Companion was created on {fmt_date(created)}, {age} days "
-                    "ago. That looks like a frozen copy rather than the system staff use, so nothing is written.")
+                    f"ago,{seen}. That looks like a frozen copy rather than the system staff use, so nothing "
+                    "is written.")
         self._live = (now, result)
         return result
 

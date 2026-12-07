@@ -17,7 +17,7 @@ It must run under the MCP server's virtual environment, which has ``httpx``
         --out runtime\\permit-officer\\state\\snapshots
 
 Before saving anything it checks the connection is the live system (the
-newest job in OSC is recent), because a frozen copy once produced a week of
+newest job in OSC is recent or an activity was ticked recently), because a frozen copy once produced a week of
 stale drafts. Every snapshot is live client data: it goes to the git-ignored
 runtime folder only, and this script prints job numbers, counts and dates —
 never names, addresses or document titles.
@@ -27,7 +27,7 @@ import asyncio
 import json
 import os
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -93,6 +93,11 @@ async def _get(client, path, query, body=None, what=""):
     return data
 
 
+def _utc(stamp):
+    dt = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
 async def live_check(client, stale_after_days):
     rows = await _get(client, "/api/Jobs",
                       {"$orderby": "createdOnUtc desc", "$top": 1, "$select": "contractNumber,createdOnUtc"},
@@ -100,12 +105,27 @@ async def live_check(client, stale_after_days):
     created = rows[0].get("createdOnUtc") if rows else None
     if not created:
         raise SnapshotError("OnSite Companion returned no job to date-check; not saving.")
-    dt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+    dt = _utc(created)
     age = (datetime.now(timezone.utc) - dt).days
-    if age > stale_after_days:
-        raise SnapshotError(f"newest job in OSC was created {age} days ago — this looks like a frozen copy; "
-                            "not saving.")
-    return {"newest_job_created": dt.date().isoformat(), "age_days": age}
+    live = {"newest_job_created": dt.date().isoformat(), "age_days": age}
+    if age <= stale_after_days:
+        return live
+    # A quiet month for new jobs is not a frozen copy (7 Dec 2026: newest job 31 days old, activities
+    # ticked that morning), so an old newest job is checked against the last activity anyone ticked.
+    # A frozen copy has neither. The write gate judges the same way (osc_mcp/gate.py, live_check).
+    rows = await _get(client, "/api/JobActivities",
+                      {"$orderby": "completionDateLastUpdatedOnUtc desc", "$top": 1,
+                       "$select": "completionDateLastUpdatedOnUtc"}, None, "latest activity tick")
+    ticked = rows[0].get("completionDateLastUpdatedOnUtc") if rows else None
+    if not ticked:
+        raise SnapshotError(f"newest job in OSC was created {age} days ago and no activity has a tick date — "
+                            "this looks like a frozen copy; not saving.")
+    idle = (datetime.now(timezone.utc) - _utc(ticked)).days
+    if idle > stale_after_days:
+        raise SnapshotError(f"newest job in OSC was created {age} days ago and the last activity was ticked "
+                            f"{idle} days ago — this looks like a frozen copy; not saving.")
+    live.update(last_activity_ticked=_utc(ticked).date().isoformat(), idle_days=idle)
+    return live
 
 
 async def snapshot_job(client, jobno):
@@ -153,7 +173,9 @@ async def run(jobs, out_dir):
     try:
         live = await live_check(client, config.stale_after_days)
         print(f"source: {config.environment} (target {config.target_fingerprint()}), "
-              f"newest job created {live['newest_job_created']} ({live['age_days']} days ago)")
+              f"newest job created {live['newest_job_created']} ({live['age_days']} days ago)"
+              + (f", last activity ticked {live['last_activity_ticked']} ({live['idle_days']} days ago)"
+                 if "idle_days" in live else ""))
         out_dir = Path(out_dir)
         out_dir.mkdir(parents=True, exist_ok=True)
         missing, snaps = [], []
