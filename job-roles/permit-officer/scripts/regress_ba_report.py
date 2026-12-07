@@ -102,6 +102,7 @@ from ba_weekly_run import (NOTICE_NAME, REPORT_NAME, RUN_LOG, SCHEDULE_DAYS, SCH
                            _summary, draft_monday, drafted_jobs, find_base, find_last_draft, finish_self_check,
                            last_week_score, run, verify_delivered, weekly)
 import mail_evidence
+import mail_fetch
 import osc_report
 import safe_files
 from compare_ba_report import compare
@@ -1355,6 +1356,55 @@ def mail_evidence_checks(tmp, check):
         check("mail: an unreadable mailbox file never stops the draft", False, repr(exc))
 
 
+def mail_fetch_checks(tmp, check):
+    """24. The mailbox fetch (issue #136): its own tests on a fake Microsoft Graph, and the Monday run
+    with a fetch that works, one that fails and none at all. Nothing here reaches a mailbox."""
+    here = Path(os.path.abspath(__file__)).parent
+    done = subprocess.run([sys.executable, str(here / "test_mail_fetch.py")], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", env=dict(os.environ, BA_TEST_TMP=str(tmp)))
+    check("mail fetch: every folder and page read, waste folders left out, read-only, retries, no secret shown",
+          done.returncode == 0, (done.stdout + done.stderr)[-600:])
+    archive, drop, rt = tmp / "mf-archive", tmp / "mf-drop", tmp / "mf-rt"
+    for d in (archive, drop):
+        d.mkdir()
+    synth_prev_report(archive / "BA REPORT - 19.10.2026.xlsx")
+
+    def fake_snapshot(folder, jobs):
+        folder.mkdir(parents=True, exist_ok=True)
+        snap = synth_snapshot_90002()
+        snap["retrievedAtUtc"] = "2026-10-26T00:00:00Z"
+        (folder / "90002.json").write_text(json.dumps(snap), encoding="utf-8")
+
+    def fetched(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"fetchedAtUtc": "2026-10-25T19:30:00Z", "folders": ["Inbox"], "emails": []}),
+                        encoding="utf-8")
+        return "mailbox fetched: 0 email(s) of the last 120 days from 0 folder(s)"
+
+    def refused(path):
+        raise mail_fetch.MailFetchError("reading the emails: HTTP 403 (ErrorAccessDenied: Access is denied.)")
+
+    def broken(path):
+        raise KeyError("id")
+
+    args = dict(archive=archive, drop=drop, runtime=rt, snapshot=fake_snapshot)
+    plan = run(date(2026, 10, 26), ["90002"], dry_run=True, fetch_mail=fetched, **args)["plan"]
+    ok = run(date(2026, 10, 26), ["90002"], fetch_mail=fetched, **args)
+    check("mail fetch: the Monday run fetches the mailbox file, the draft reads it and the summary says so",
+          any(ln.startswith("mailbox: fetched when it is set up") for ln in plan)
+          and any(n.startswith("mailbox read 2026-10-25") for n in ok["evidence"]["notes"])
+          and "Mailbox: mailbox fetched: 0 email(s)" in _summary(ok) and "mailbox" in ok["took"],
+          str(ok["evidence"]["notes"]))
+    for name, how, word in (("refused", refused, "HTTP 403"), ("broken", broken, "KeyError")):
+        out = run(date(2026, 10, 26), ["90002"], fetch_mail=how, force=True, **args)
+        check(f"mail fetch: a fetch that is {name} is said and never costs the draft",
+              len(out["delivered"]) == 2 and out["mail"].startswith("mailbox NOT fetched (") and word in out["mail"]
+              and "the draft does not wait for it" in _summary(out), str(out.get("mail")))
+    quiet = run(date(2026, 10, 26), ["90002"], fetch_mail=lambda path: None, force=True, **args)
+    check("mail fetch: with the mailbox not set up the run says nothing about it",
+          quiet["mail"] is None and "Mailbox" not in _summary(quiet) and "mailbox" not in quiet["took"])
+
+
 def export_format_checks(tmp, check):
     """29. The draft in the OnSite export's layout (issue #138). With the report data the snapshot step
     reads, the main sheet is OnSite's report that Monday: its jobs, dates, order and colours, with the
@@ -2180,6 +2230,7 @@ def main():
         ongoing_checks(tmp, check)
         hardening_checks(tmp, check, snapshot_tests)
         mail_evidence_checks(tmp, check)
+        mail_fetch_checks(tmp, check)
         export_format_checks(tmp, check)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)

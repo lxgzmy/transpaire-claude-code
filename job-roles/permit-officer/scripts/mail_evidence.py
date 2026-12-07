@@ -2,8 +2,8 @@
 works from OSC alone, and an email only ever adds a flagged date or a "please check" to it.
 
 What is read is a file, never the mailbox itself: ``runtime\\permit-officer\\state\\mail\\inbox.json``,
-written by whatever step can reach the permits mailbox (none runs unattended yet). Its shape follows
-the mail API's own field names, so a collector can save what it gets:
+written by mail_fetch.py once IT has set its access up (until then nothing writes it). Its shape follows
+the mail API's own field names:
 
     {"fetchedAtUtc": "2026-12-07T19:25:00Z", "folders": ["Inbox"],
      "emails": [{"receivedDateTime": "...", "subject": "...", "senderName": "...", "hasAttachments": true}]}

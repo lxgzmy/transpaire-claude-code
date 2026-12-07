@@ -421,9 +421,16 @@ Regression: `python ../scripts/regress_ba_report.py` (synthetic data only).
    nominated the permits mailbox for NSW certifier correspondence, IT
    granted the AI account read-only access, and an `outlook_email_search`
    scoped to that mailbox was verified working on 22 Oct 2026.
-   **The drafter side is built (issue #136, 3 Dec 2026); nothing fetches
-   the mailbox for the Monday run yet, so live drafts still come from OSC
-   alone.** How it works:
+   **Both halves are built (issue #136: the drafter side 3 Dec 2026, the
+   fetch step 7 Dec 2026), and the fetch is dormant until IT sets up its
+   access, so live drafts still come from OSC alone.** How it works:
+   - The Monday run fetches the mailbox file after the OSC snapshot
+     (`scripts/mail_fetch.py`): the emails of the last 120 days from every
+     folder except Deleted Items, Junk Email, Drafts and Outbox, read-only,
+     subject, time, sender's name, attachment flag and folder only. With no
+     settings it does nothing and says nothing. A fetch that fails is said
+     in the run's summary, leaves the earlier file as it was, and never
+     stops the draft.
    - The draft reads `runtime\permit-officer\state\mail\inbox.json` when it
      is there and was fetched on or after the base report's day
      (`scripts/mail_evidence.py` gives the file's shape). No file, a stale
@@ -441,15 +448,19 @@ Regression: `python ../scripts/regress_ba_report.py` (synthetic data only).
      pointed out for her to check and file in OSC. An email never resolves
      an item.
 
-   Still needed before it is live, both with IT (checked 3 Dec 2026):
-   - **An unattended way to fetch the mailbox.** The read access is a
-     Claude connector, which only works inside a Claude session. The 06:30
-     task has no sign-in to the mailbox.
-   - **More than the Inbox.** The AI account sees the Inbox only: text
-     search is refused, Sent Items is out of reach, and the Inbox held
-     about 19 emails in ten days, so mail filed into other folders is out
-     of reach as well. What goes out to the certifier or council cannot be
-     dated from the Inbox.
+   Still needed before it is live, with IT (checked 7 Dec 2026):
+   - **An app registration the scheduled task can sign in with.** One
+     Microsoft Graph permission, `Mail.Read` (application, read-only),
+     limited to the permits mailbox alone, and its four settings placed in
+     the git-ignored `permits-mail.env` on the server
+     (`../permits-mail.env.example`). This replaces both earlier gaps: it
+     needs nobody signed in, and it reads the whole mailbox. The AI
+     account's own access is a Claude connector that works only inside a
+     session and sees the Inbox only (Sent Items and filed mail out of
+     reach, text search refused).
+   - Then, ours: `mail_fetch.py --check` against the real mailbox, and a
+     Monday draft that cites a real email, checked against the pilot jobs.
+     The fetch has only ever run against a fake mailbox.
 
 ## Success measure
 
