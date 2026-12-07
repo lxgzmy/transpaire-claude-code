@@ -64,6 +64,7 @@ HERE = Path(os.path.abspath(__file__)).parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import mail_evidence  # noqa: E402
+import osc_report  # noqa: E402
 import safe_files  # noqa: E402
 from ba_report_draft import DraftInputError, StateError, STATE_FILE, STATE_PREVIOUS, build_draft  # noqa: E402
 from ba_report_parse import officer_edits, parse_report  # noqa: E402
@@ -275,15 +276,17 @@ def deliver(files, drop, kept, force=False):
     return [Path(drop) / f.name for f in files]
 
 
-def verify_delivered(draft, delivered, base):
+def verify_delivered(draft, delivered, base, job_order=None):
     """Read the delivered draft back the way next Monday will: it is the file written, it keeps the
-    base's jobs in order, and its Items sheet reads back with no differences. Returns (jobs, rows)."""
+    jobs it was built with in order (``job_order``: OnSite's this week; without it, the base's), and
+    its Items sheet reads back with no differences. Returns (jobs, rows)."""
     if not filecmp.cmp(draft, delivered, shallow=False):
         raise RunError(f"{delivered} is not the draft that was written; check the drop folder")
-    got, want = parse_report(delivered), parse_report(base)
-    if [r["job_no"] for r in got["rows"]] != [r["job_no"] for r in want["rows"]]:
-        raise RunError(f"{delivered.name} does not hold the base report's jobs in order; "
-                       "check it before she does")
+    got = parse_report(delivered)
+    want = job_order if job_order is not None else [r["job_no"] for r in parse_report(base)["rows"]]
+    if [str(r["job_no"]) for r in got["rows"]] != [str(j) for j in want]:
+        raise RunError(f"{delivered.name} does not hold the {'OnSite' if job_order is not None else 'base'} "
+                       "report's jobs in order; check it before she does")
     back = officer_edits(delivered, draft)
     if back["edits"] or back["unmatched"]:
         raise RunError(f"{delivered.name} does not read back cleanly; next week's read-back of her edits "
@@ -385,7 +388,8 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
              if edited_src else "her edits: no earlier draft in the drop folder"),
             f"restart: state set aside as .{restart}.json" if restart else
             "state: as it was before this Monday's first run (a re-run)" if before_first.exists() else "state: carried on",
-            f"snapshot: jobs {','.join(jobs)} -> {state / 'snapshots'}",
+            f"snapshot: jobs {','.join(jobs)} -> {state / 'snapshots'}, and the BA report's own jobs and "
+            f"dates -> {state / 'report' / osc_report.REPORT_FILE}",
             f"draft: BA REPORT DRAFT - {asof:%d.%m.%Y}.xlsx -> {outputs}, delivered to {drop}"]
     score = last_week_score(drafted, base_date, reports)
     scored_jobs = drafted_jobs(drafted, outputs, jobs)
@@ -421,13 +425,17 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
 
     # The network step first: if OSC cannot be read, nothing has been copied or set aside.
     snap_dir = state / "snapshots"
+    # The report data is this week's read or nothing: last week's file is never drafted from. Without
+    # one (a read that was not asked for) the draft carries last week's report forward and says so.
+    report = state / "report" / osc_report.REPORT_FILE
+    report.unlink(missing_ok=True)
     if snapshot:
         snapshot(snap_dir, jobs)
     else:
         if not VENV_PYTHON.exists():
             raise RunError(f"the osc-api virtual environment is missing ({VENV_PYTHON})")
         done = subprocess.run([str(VENV_PYTHON), str(HERE / "osc_snapshot.py"), "--jobs", ",".join(jobs),
-                               "--out", str(snap_dir)])
+                               "--out", str(snap_dir), "--report", str(report)])
         if done.returncode != 0:
             raise RunError("the OSC snapshot did not complete (see above); nothing was copied or drafted")
     lap("snapshot")
@@ -450,11 +458,12 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
     draft, ev_md, evidence = build_draft(base, snap_dir, outputs, asof=asof.isoformat(), state_dir=state,
                                          jobs=jobs, edited=edited if use_edits else None,
                                          drafted=drafted if use_edits else None,
-                                         mail=state / "mail" / mail_evidence.MAIL_FILE)
+                                         mail=state / "mail" / mail_evidence.MAIL_FILE, report=report)
     lap("draft")
     # The kept copy is what next week's read-back compares her edits with, even if this Monday is re-run.
     delivered = deliver([Path(draft), Path(ev_md)], drop, outputs / "delivered", force=force)
-    checked = verify_delivered(Path(draft), delivered[0], base)
+    checked = verify_delivered(Path(draft), delivered[0], base,
+                               evidence["job_order"] if evidence.get("layout") == "onsite-export" else None)
     lap("delivery")
     scored = score_last_week(score, drafted, base, base_src, scored_jobs) if score else None
     if scored:

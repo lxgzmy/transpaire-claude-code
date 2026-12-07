@@ -105,25 +105,54 @@ S_DATE = 6       # dd/mm/yyyy number format
 S_FLAGGED = 7    # light-grey fill (low-confidence / review-me; never an age signal)
 S_AMBER = S_YELLOW  # v0.1 name kept for callers
 
+# The OnSite export's look (issue #138): dark header with white bold text, thin borders, every cell
+# left-aligned, centred vertically and wrapped, dates in the short date format, rows filled by colour.
+# X_FILLS[colour] gives the style for a text cell, a date cell and a note (red bold words in a
+# date column), in that order.
+S_X_HEADER = 8
+X_TEXT, X_DATE, X_NOTE = 0, 1, 2
+X_FILLS = {"yellow": (9, 10, 11), "green": (12, 13, 14), "grey": (15, 16, 17), "white": (18, 19, 20)}
+S_X_UNPAID = 21  # solid red, the export's "approved but deposit not paid" cell
+
+_X_ALIGN = '<alignment horizontal="left" vertical="center" wrapText="1"/>'
+
+
+def _x_xf(fmt, font, fill):
+    return (f'  <xf numFmtId="{fmt}" fontId="{font}" fillId="{fill}" borderId="1" xfId="0" applyNumberFormat="1" '
+            f'applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">{_X_ALIGN}</xf>\n')
+
+
+# header, then text / date / note for yellow (fill 3), green (7), grey (9) and white (8), then unpaid
+_X_XFS = (_x_xf(0, 3, 6)
+          + "".join(_x_xf(0, 0, f) + _x_xf(14, 0, f) + _x_xf(0, 4, f) for f in (3, 7, 9, 8))
+          + _x_xf(0, 0, 10))
+
 _STYLES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
 <numFmts count="1"><numFmt numFmtId="164" formatCode="dd/mm/yyyy"/></numFmts>
-<fonts count="3">
+<fonts count="5">
   <font><sz val="10"/><name val="Calibri"/></font>
   <font><b/><sz val="10"/><name val="Calibri"/></font>
   <font><b/><sz val="10"/><color rgb="FFCC0000"/><name val="Calibri"/></font>
+  <font><b/><sz val="10"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>
+  <font><b/><sz val="10"/><color rgb="FFFF0000"/><name val="Calibri"/></font>
 </fonts>
-<fills count="6">
+<fills count="11">
   <fill><patternFill patternType="none"/></fill>
   <fill><patternFill patternType="gray125"/></fill>
   <fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/><bgColor indexed="64"/></patternFill></fill>
   <fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill>
   <fill><patternFill patternType="solid"><fgColor rgb="FFFF5050"/><bgColor indexed="64"/></patternFill></fill>
   <fill><patternFill patternType="solid"><fgColor rgb="FFE7E6E6"/><bgColor indexed="64"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FF16365C"/><bgColor indexed="64"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFDAF2D0"/><bgColor indexed="64"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFFFFFFF"/><bgColor indexed="64"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFE8E8E8"/><bgColor indexed="64"/></patternFill></fill>
+  <fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor indexed="64"/></patternFill></fill>
 </fills>
-<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border></borders>
 <cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
-<cellXfs count="8">
+<cellXfs count="22">
   <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
   <xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
   <xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
@@ -132,7 +161,7 @@ _STYLES_XML = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
   <xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
   <xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0"/>
   <xf numFmtId="0" fontId="0" fillId="5" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf>
-</cellXfs>
+""" + _X_XFS + """</cellXfs>
 </styleSheet>"""
 
 
@@ -144,8 +173,9 @@ def _col_letter(n):
     return c
 
 
-def _sheet_xml(rows, col_widths=None, freeze_rows=0):
-    """Worksheet XML for one sheet (see write_workbook for the cell model)."""
+def _sheet_xml(rows, col_widths=None, freeze_rows=0, layout=None):
+    """Worksheet XML for one sheet (see write_workbook for the cell model and ``layout``)."""
+    layout = layout or {}
     lines = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?>',
              '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">']
     if freeze_rows:  # header rows stay in view while scrolling (sheetViews precedes cols)
@@ -160,7 +190,8 @@ def _sheet_xml(rows, col_widths=None, freeze_rows=0):
         lines.append("</cols>")
     lines.append("<sheetData>")
     for rn, row in enumerate(rows, 1):
-        lines.append(f'<row r="{rn}">')
+        height = layout.get("header_height") if rn == 1 else None
+        lines.append(f'<row r="{rn}" ht="{height}" customHeight="1">' if height else f'<row r="{rn}">')
         for cn, cell in enumerate(row, 1):
             style = S_DEFAULT
             value = cell
@@ -177,19 +208,41 @@ def _sheet_xml(rows, col_widths=None, freeze_rows=0):
                 text = escape(str(value)).replace("\n", "&#10;")
                 lines.append(f'<c r="{ref}" s="{style}" t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>')
         lines.append("</row>")
-    lines.append("</sheetData></worksheet>")
+    lines.append("</sheetData>")
+    if layout.get("filter") and rows:  # after sheetData, before the page set-up: the schema's order
+        lines.append(f'<autoFilter ref="A1:{_col_letter(len(rows[0]))}1"/>')
+    if layout.get("a3_landscape"):
+        lines.append('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>')
+        lines.append('<pageSetup paperSize="8" orientation="landscape"/>')
+    lines.append("</worksheet>")
     return "\n".join(lines)
+
+
+def _defined_names(sheets):
+    """The names Excel keeps for a filter and for the row repeated on each printed page."""
+    names = []
+    for i, (name, rows, *rest) in enumerate(sheets):
+        layout = rest[2] if len(rest) > 2 and rest[2] else {}
+        quoted = "'" + escape(name).replace("'", "''") + "'"
+        if layout.get("filter") and rows:
+            names.append(f'<definedName name="_xlnm._FilterDatabase" localSheetId="{i}" hidden="1">'
+                         f'{quoted}!$A$1:${_col_letter(len(rows[0]))}$1</definedName>')
+        if layout.get("a3_landscape"):
+            names.append(f'<definedName name="_xlnm.Print_Titles" localSheetId="{i}">{quoted}!$1:$1</definedName>')
+    return f'<definedNames>{"".join(names)}</definedNames>' if names else ""
 
 
 def write_workbook(path, sheets):
     """Write a workbook with one or more sheets.
 
-    sheets: list of (sheet_name, rows, col_widths[, freeze_rows]) in workbook order. rows is
+    sheets: list of (sheet_name, rows, col_widths[, freeze_rows[, layout]]) in workbook order. rows is
     a list of rows; each row is a list of cells; each cell is either a plain
     value (str/int/float/None) or a (value, style_index) tuple using the S_*
     constants. Numeric values are written as numbers (so Excel date serials +
     S_DATE render as dates); everything else as inline strings. col_widths
-    is an optional {column letter: width} per sheet.
+    is an optional {column letter: width} per sheet. layout is an optional dict for the OnSite
+    export's sheet set-up: ``filter`` (a filter on row 1), ``a3_landscape`` (page set-up, with row 1
+    repeated on each printed page) and ``header_height`` (row 1's height in points).
     """
     if not sheets:
         raise ValueError("a workbook needs at least one sheet")
@@ -215,7 +268,7 @@ def write_workbook(path, sheets):
     workbook = ('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
                 '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
                 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
-                f'<sheets>{sheet_tags}</sheets></workbook>')
+                f'<sheets>{sheet_tags}</sheets>{_defined_names(sheets)}</workbook>')
     sheet_rels = "".join(
         f'<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" '
         f'Target="worksheets/sheet{i}.xml"/>'

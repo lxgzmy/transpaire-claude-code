@@ -95,3 +95,24 @@ from such a base drops the L–O columns and writes the Items sheet instead.
   (`⚠`); on the Items sheet the Notes cell carries it.
 - **Red bold text** in "Submit all RFI Items" = the pending list, as the
   officer types it today.
+
+## Main sheet in the OnSite export's layout (issue #138)
+
+When the run has this week's report data from OnSite, the main sheet is
+written to look like the report exported from OnSite:
+
+- header row dark blue with white bold text, frozen, with a filter;
+- every cell bordered, left-aligned, centred vertically and wrapped;
+- dates as dates in the short date format;
+- each row filled by its stage: yellow (site start booked), light green
+  (building approval received), light grey (RFI received), white (awaiting
+  RFI);
+- words in a date column (her notes, and OnSite's own `AWAITING RFI`) in
+  red bold; the RFI list on white;
+- the Deposit Paid cell solid red when the approval is in and the deposit
+  is not;
+- A3 landscape, with the header row repeated on each printed page.
+
+The Job No. cell is no longer coloured by the worst open item on this
+sheet: yellow and red already mean something else here. The Items sheet
+is unchanged and still carries the YELLOW and RED day-count flags.

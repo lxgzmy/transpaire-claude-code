@@ -88,6 +88,55 @@ class Snapshot(unittest.TestCase):
         self.assertTrue(1 < c.most <= snap.PARALLEL, c.most)
 
 
+class ReportOsc(FakeClient):
+    """60 Pre-Construction jobs over two pages: job 0 lodged, job 1 lodged and site start ticked, the
+    rest not lodged. Messages carry a body the report file must not keep."""
+
+    def __init__(self):
+        super().__init__()
+        self.thread_reads = []
+
+    def answer(self, path, params):
+        rows = []
+        if path == "/api/Jobs/CustomFieldSchemas":
+            rows = [{"customFieldID": "F-MKT", "label": "Marketing Company"}, {"customFieldID": "F-X", "label": "Design"}]
+        elif path == "/api/Jobs":
+            skip = int(params.get("$skip", 0))
+            rows = [{"jobID": f"guid-{n}", "contractNumber": str(92000 + n),
+                     "siteAddress": {"lotNumber": "1", "suburb": "NOWHERE", "suburbLastUpdatedOnUtc": "x"},
+                     "customFieldValues": [{"customFieldID": "F-MKT", "value": "SYNTH CO"},
+                                           {"customFieldID": "F-X", "value": "private"}]}
+                    for n in range(skip, min(skip + int(params["$top"]), 60))]
+        elif path == "/api/JobActivities":
+            n = int(params["$filter"].split("guid-")[1])
+            done = "2026-09-01T00:00:00Z"
+            rows = [{"jobActivityID": f"a{n}-1", "completionDate": done if n < 2 else None,
+                     "description": "Submit Documents to Private Certifier for Building Approval Application"},
+                    {"jobActivityID": f"a{n}-2", "completionDate": None,
+                     "description": "Receive Engineering - Piers, Footings & Slab Design"},
+                    {"jobActivityID": f"a{n}-3", "completionDate": done if n == 1 else None,
+                     "description": "i) Site Start (Physical)"}]
+        else:
+            self.thread_reads.append(path)
+            rows = [{"createdOnUtc": "2026-10-01T00:00:00Z", "body": "private words", "subject": "ENG REC"}]
+        return {"ok": True, "data": {"value": rows}}
+
+
+class Report(unittest.TestCase):
+    def test_every_page_is_read_and_only_listed_jobs_are_kept_with_times_only(self):
+        c = ReportOsc()
+        report = run(lambda: snap.report_data(c))
+        self.assertEqual(report["preConstructionJobs"], 60)
+        self.assertEqual([r["job"]["contractNumber"] for r in report["jobs"]], ["92000"])
+        kept = report["jobs"][0]
+        self.assertEqual(kept["job"]["customFieldValues"], [{"customFieldID": "F-MKT", "value": "SYNTH CO"}])
+        self.assertEqual(kept["job"]["siteAddress"], {"lotNumber": "1", "suburb": "NOWHERE"})
+        self.assertEqual(kept["activities"][1]["_messages"], [{"createdOnUtc": "2026-10-01T00:00:00Z"}])
+        self.assertEqual(sorted(c.thread_reads), ["/api/JobActivities/Alerts", "/api/JobActivities/a0-2/Messages"])
+        self.assertNotIn("private", snap.json.dumps(report))
+        self.assertEqual([r["job_no"] for r in snap.osc_report.rows(report)], ["92000"])
+
+
 def _ago(days):
     return (snap.datetime.now(snap.timezone.utc) - snap.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 

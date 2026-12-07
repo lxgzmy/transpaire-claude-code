@@ -61,7 +61,7 @@ mapped job's activity completion dates equal the report's serials exactly.
 | BA Received | `h) Building Approval Received from Certifier` |
 | Deposit Paid | `Receive Deposit Claim Payment` |
 | Nominate Site Start | `Nominate Site Start Date` |
-| Site Start (Physical) | construction-template activity (appended after BA; confirm exact description once a pilot job crosses over; none had by 23 Oct 2026, `APPEND Construction Workflow Template` still pending on all three) |
+| Site Start (Physical) | the **booked start date** (`bookedStartDate`) of `i) Site Start (Physical)`, verified 7 Dec 2026 on 32 of 32 rows; once that activity is ticked the job leaves the report. Earlier note: construction-template activity (appended after BA; confirm exact description once a pilot job crosses over; none had by 23 Oct 2026, `APPEND Construction Workflow Template` still pending on all three) |
 
 ### Columns added 28 Sep 2026 (mapped 23 Oct 2026)
 
@@ -74,7 +74,7 @@ three pilot jobs.
 | Report column | OSC job activity (description) | Status |
 |---|---|---|
 | Engineering Ordered | `Order Engineering - Piers, Footings & Slab Design` | verified (one job differed, but its OSC date was edited after the export) |
-| Receive Engineering | the latest **message** on `Receive Engineering - Piers, Footings & Slab Design` (subject "ENG REC", posted when a design or revision comes in), not its completion | verified 12 Nov 2026, to the minute on two pilot jobs |
+| Receive Engineering | the latest **message or alert** (alerts added 7 Dec 2026, see below) on `Receive Engineering - Piers, Footings & Slab Design` (subject "ENG REC", posted when a design or revision comes in), not its completion | verified 12 Nov 2026, to the minute on two pilot jobs |
 | Review Engineering (the header carries the reviewer's name) | the latest **alert** on `Review Engineering - Piers, Footings & Slab Design`: the design sent for approval, a query or a chase while open ("allocated for review", the officer 11 Nov 2026), then the reviewer's approval | verified 12 Nov 2026, to the minute on two pilot jobs; moved from a chase to the approval between two exports |
 | Forward Engineering to Certifier | `Forward Engineers Footing/Slab Design to Private Certiifier` | verified; the doubled *i* is OSC's own spelling, match it as written |
 | Covenant Ordered | `Submit Covenant Application` | verified |
@@ -189,6 +189,38 @@ is complete. Workflow statuses are enumerable via
 for safe write-phase testing later). The definitive membership rule is the
 Executive Reporter definition; reconcile the API-derived set against one
 real export before trusting it.
+
+## The whole report from OSC (issue #138, verified 7 Dec 2026)
+
+The officer's export of 7 Dec 2026 (32 jobs, 16 columns) was rebuilt from
+job data read the same day. Everything below matched it, apart from five
+cells changed in OSC after she exported. `scripts/osc_report.py` holds the
+rules; `scripts/osc_snapshot.py --report` reads the data.
+
+- **Which jobs:** workflow status `3. Pre-Construction`, the *Submit … for
+  Building Approval Application* activity complete, and `i) Site Start
+  (Physical)` not complete. 78 jobs in the status, 40 lodged, 32 listed,
+  none extra and none missing. This is the membership rule the note above
+  asked to be reconciled against a real export.
+- **Marketer:** the job custom field labelled `Marketing Company`
+  (`GET /api/Jobs/CustomFieldSchemas` gives the label for each ID).
+- **Job Address:** `Lot <lotNumber>, <line1>, <line2>, <suburb> <state>
+  <postcode>` from `siteAddress`, skipping an empty part.
+- **Receive Eng and Review Eng:** the latest of the messages **and** the
+  alerts on the activity, read as UTC+10. Messages alone matched 26 of 32
+  rows; with alerts, 32 of 32. OSC shortened both headers that week
+  ("Receive Eng", "Review Eng - <name>"), so match them on that start.
+- **Received RFI** reads `AWAITING RFI` while its activity is open.
+- **Row colour:** yellow once a site start is booked, green once the
+  building approval is received, grey once the RFI is received, white
+  while awaiting it. The Deposit Paid cell is red when the approval is in
+  and the deposit is not.
+- **Order:** the yellow rows by site start date, the green rows by
+  approval date. **Not known:** the order inside the grey and white bands
+  (no column or job field gives it), and why her file had three blank
+  rows; her file had been saved again in Excel after the export.
+- **Liveness:** the newest job can be over a month old while the system
+  is in daily use; the last activity tick is the better sign.
 
 ## DATE SUBMITTED evidence (v0.2, PO-11a)
 
