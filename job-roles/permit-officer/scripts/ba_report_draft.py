@@ -60,6 +60,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import mail_evidence
+import osc_report
 import safe_files
 import xlsx_min
 from ba_report_parse import EPOCH, ITEMS_SHEET, ITEMS_SHEET_HEADERS, norm_item, officer_edits, parse_report
@@ -477,8 +478,8 @@ def check_item(item, snapshot, since_iso):
 # text is matched by its start; OSC's own closing step is read as well, being
 # fresher than the base export.
 COLUMN_CYCLES = {
-    "ENGINEERING": {"steps": {"engineering ordered": "ordered", "receive engineering": "received",
-                              "review engineering": "allocated for review"},
+    "ENGINEERING": {"steps": {"engineering ordered": "ordered", "receive eng": "received",
+                              "review eng": "allocated for review"},
                     "stage": {"ordered": "design", "received": "review", "allocated for review": "review",
                               "reviewed": "review"},
                     "review": {"step": "allocated for review", "done": "reviewed", "from": "received",
@@ -1066,12 +1067,34 @@ def claim_state(jstate, listed):
 
 
 # ------------------------------------------------------------------ draft
+# Row colour band (osc_report) -> the export's fill, and the export's column widths.
+BAND_FILL = {osc_report.BAND_SITE_START: "yellow", osc_report.BAND_APPROVED: "green",
+             osc_report.BAND_RFI: "grey", osc_report.BAND_AWAITING: "white"}
+EXPORT_WIDTHS = {"job_no": 7.6, "marketer": 11.7, "address": 15, "submit_all_rfi_items": 15}
+EXPORT_LAYOUT = {"filter": True, "a3_landscape": True, "header_height": 38.25}
+
+
+def _export_cell(cell, fill, note_fill=None, words_are_notes=True):
+    """A main-sheet cell in the OnSite export's look: dates as dates, words in a date column as a
+    note (red bold, the way OnSite shows "AWAITING RFI")."""
+    value = cell[0]
+    text, dated, note = xlsx_min.X_FILLS[fill]
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return (value, dated)
+    if value in (None, "") or not words_are_notes:
+        return (value or "", text)
+    return (value, xlsx_min.X_FILLS[note_fill or fill][xlsx_min.X_NOTE])
+
+
 def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, jobs=None, edited=None, drafted=None,
-                mail=None):
+                mail=None, report=None):
     """``edited``: last week's draft as the officer left it (her Items-sheet changes are read from it,
     compared with ``drafted``, the same draft as written; default: that file in ``out_dir``).
     ``mail``: the mailbox file (mail_evidence.MAIL_FILE), when one has been fetched; without it, or
-    with a stale one, the draft is made from OSC alone."""
+    with a stale one, the draft is made from OSC alone.
+    ``report``: the OnSite report data (osc_report.REPORT_FILE) from the snapshot step. With it the
+    main sheet is OnSite's report as of that read (its jobs, dates, order and look) with the officer's
+    notes from ``prev_path`` kept; without it, the main sheet is last week's report carried forward."""
     asof = asof or date.today().isoformat()
     prev = parse_report(prev_path)
     prev_date = None
@@ -1092,6 +1115,23 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
     if unset:
         evidence["notes"].append(f"the {unset} Christmas shutdown dates are not set (SHUTDOWNS in nsw_holidays.py), "
                                  "so the days of the break still count — ask the officer for them")
+    osc_data, report_note = osc_report.load(report, since)
+    if report_note:
+        evidence["notes"].append(report_note + "; this draft carries last week's report forward, in its layout")
+    export = osc_data is not None
+    if export:
+        try:
+            prev["rows"], report_notes = osc_report.overlay(prev, osc_report.rows(osc_data))
+        except osc_report.ReportDataError as exc:
+            raise DraftInputError(str(exc))
+        evidence["notes"].append(
+            f"main sheet: the BA report as OnSite held it on {_ddmmyyyy(str(osc_data['retrievedAtUtc'])[:10])} "
+            f"({len(prev['rows'])} jobs), with the notes from your last report kept")
+        evidence["notes"] += report_notes
+        # the parser's "carried verbatim" line is about the base; here OnSite fills those columns
+        evidence["notes"] = [n for n in evidence["notes"] if not n.startswith("columns carried verbatim")]
+    evidence["layout"] = "onsite-export" if export else "carried"
+    evidence["job_order"] = [str(r["job_no"]) for r in prev["rows"]]
     # The officer's base is a plain export with no Items sheet; what she typed last week lives in
     # the draft she edited, so it is read from there and kept in the state from now on.
     edits_by_job, edit_source, last_names, last_rows = {}, None, {}, {}
@@ -1121,7 +1161,7 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
     if len(columns) != len(prev["columns"]):
         evidence["notes"].append("v0.2 per-item columns on the base's main sheet are not carried; "
                                  "per-item values now live on the Items sheet")
-    out_rows = [[(c["header"], xlsx_min.S_HEADER) for c in columns]]
+    out_rows = [[(c["header"], xlsx_min.S_X_HEADER if export else xlsx_min.S_HEADER) for c in columns]]
     items_rows = [[(h, xlsx_min.S_HEADER) for h in ITEMS_SHEET_HEADERS]]
     seen_jobs = set()
     all_mail, mail_note = mail_evidence.load(mail, since)
@@ -1190,6 +1230,10 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
                                 f"{key}: report says {cur['date']}, OSC activity says {osc_date} — kept report value")
 
         g = row["submit_all_rfi_items"]
+        if row.get("rfi_returned_in_osc") and not in_scope:
+            job_ev["flags"].append(f"OnSite shows the RFI information returned on "
+                                   f"{_ddmmyyyy(row['rfi_returned_in_osc'])}, and your list is still in the cell: "
+                                   "kept as you wrote it")
         if in_scope and g.get("other_text"):
             job_ev["flags"].append(f"the RFI-items cell reads \"{g['raw']}\", not a PENDING list — carried verbatim")
         jstate = state.setdefault(job_no, {}) if in_scope else {}
@@ -1443,6 +1487,15 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
                 cells.append(_date_or_text(values[k]))
             else:  # extra column: carried verbatim
                 cells.append(_date_or_text(row["extra"].get(c["header"], {}).get("raw")))
+        if export:
+            # The export's own colours: the row's band, the RFI list on white, and the deposit cell red
+            # once the approval is in and the deposit is not. The day-count flags stay on the Items sheet.
+            fill = BAND_FILL[row["band"]]
+            unpaid = row["ba_received"]["date"] and values["deposit_paid"] in (None, "")
+            cells = [(cell[0], xlsx_min.S_X_UNPAID) if c["key"] == "deposit_paid" and unpaid
+                     else _export_cell(cell, fill, "white" if c["key"] == "submit_all_rfi_items" else None,
+                                       words_are_notes=c["key"] not in ("job_no", "marketer", "address"))
+                     for c, cell in zip(columns, cells)]
         out_rows.append(cells)
 
         # ---- Items sheet: one row per item, coloured by its own flag; Notes are the officer's own
@@ -1516,13 +1569,15 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = date.fromisoformat(asof).strftime("%d.%m.%Y")
     draft_path = out_dir / f"BA REPORT DRAFT - {stamp}.xlsx"
-    width_by_key = {"job_no": 9, "marketer": 16, "address": 34, "submit_all_rfi_items": 44}
+    width_by_key = EXPORT_WIDTHS if export else {"job_no": 9, "marketer": 16, "address": 34,
+                                                 "submit_all_rfi_items": 44}
     widths = {}
     for n, c in enumerate(columns, 1):
-        widths[xlsx_min._col_letter(n)] = width_by_key.get(c["key"], 12)
+        wide = export and osc_report._extra_key(c["header"]) == "forward engineering"  # her other notes column
+        widths[xlsx_min._col_letter(n)] = 15 if wide else width_by_key.get(c["key"], 11 if export else 12)
     items_widths = {"A": 9, "B": 34, "C": 22, "D": 14, "E": 13, "F": 10, "G": 14, "H": 40, "I": 48}
     xlsx_min.write_workbook(draft_path, [
-        (prev.get("sheet_name") or "Sheet 1", out_rows, widths),
+        (prev.get("sheet_name") or "Sheet 1", out_rows, widths, *((1, EXPORT_LAYOUT) if export else ())),
         (ITEMS_SHEET, items_rows, items_widths, 1),
     ])
 
@@ -1531,7 +1586,7 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
     ev_md = out_dir / f"BA REPORT DRAFT - {stamp}-evidence.md"
     lines = [f"# BA report draft evidence — {stamp}",
              "",
-             f"Base: `{prev_path}` (changes evidenced since {since}). Draft only —",
+             f"{'Notes from' if export else 'Base'}: `{prev_path}` (changes evidenced since {since}). Draft only —",
              "the permit officer reviews, corrects and distributes. Flagged rows",
              "need human eyes; nothing flagged was changed automatically.",
              "",
@@ -1541,7 +1596,9 @@ def build_draft(prev_path, snapshot_dir, out_dir, asof=None, state_dir=None, job
              "Engineering and covenant are also tracked from their columns when not on the RFI list.",
              ""]
     if pilot:
-        lines += [f"Pilot rows: {', '.join(sorted(pilot))} — other rows carried forward verbatim.", ""]
+        lines += [f"Pilot rows: {', '.join(sorted(pilot))} — "
+                  + ("other rows show OnSite's dates and your notes, with no Items rows."
+                     if export else "other rows carried forward verbatim."), ""]
     for n in evidence["notes"]:
         lines.append(f"- ℹ {n}")
     if evidence["notes"]:
@@ -1588,13 +1645,15 @@ def main(argv):
     ap.add_argument("--edited", help="last week's draft as the officer left it (her Items-sheet changes)")
     ap.add_argument("--drafted", help="that draft as written (default: the same file name in --out)")
     ap.add_argument("--mail", help="the mailbox file (state\\mail\\inbox.json), when one has been fetched")
+    ap.add_argument("--report", help="the OnSite report data (state\\report\\report.json) from the snapshot step; "
+                                     "with it the main sheet is OnSite's report, in the export's layout")
     args = ap.parse_args(argv)
     jobs = [j for j in (args.jobs or "").split(",") if j.strip()] or None
     try:
         draft, ev_md, evidence = build_draft(
             args.prev, args.snapshots, args.out,
             asof=args.asof, state_dir=args.state, jobs=jobs, edited=args.edited, drafted=args.drafted,
-            mail=args.mail)
+            mail=args.mail, report=args.report)
     except (StateError, DraftInputError) as exc:
         print(f"stopped: {exc}", file=sys.stderr)
         return 2

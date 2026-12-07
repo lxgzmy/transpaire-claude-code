@@ -39,6 +39,12 @@ testing folder (see `../reference/README.md`).
    the engineer designs it and 10 in Transpire's internal review, PO-11c;
    covenant 10, an amended DA 60, PO-11b). The main sheet and the RFI list
    stay hers: the export, column for column, plus RESOLVED lines.
+   Since issue #138 the main sheet is no longer last week's report
+   carried forward: it is the report as OnSite holds it that Monday
+   (its jobs, dates, order and colours, in the layout of the export
+   she used to take herself), with her notes from last week's report
+   kept. She asked for this on 7 Dec 2026 so she no longer exports
+   a report and merges it with the draft.
 5. **Evidence bundle**: for every removed or added item, cite the OSC
    activity/alert/document or email that justifies it. Low-confidence
    changes are flagged, not silently applied (org HITL rule).
@@ -259,6 +265,13 @@ The steps, for reference or to run by hand:
    names. It reads every job before writing any file, so a run that stops
    part-way writes nothing. A pilot job that is not yet lodged is not a row in the export;
    the draft notes it, never fabricates a row.
+   With `--report runtime\permit-officer\state\report\report.json` the
+   same step also saves what the BA report itself is built from: every
+   Pre-Construction job lodged for BA whose site start is not ticked
+   (about 80 jobs read, about 30 kept), with its activities, the times
+   of the messages and alerts on its two engineering steps, its site
+   address and its marketer. Message and alert text is not kept. The
+   Monday run always asks for it, and clears last week's file first.
 2. **Draft step (deterministic, no network):**
 
    ```
@@ -293,6 +306,20 @@ The steps, for reference or to run by hand:
    stops the run rather than starting afresh.
    `--edited` reads her changes from last week's draft (compared with the
    draft as written, found in `--out` by the same name, or `--drafted`).
+   `--report` (the file from step 1) changes the main sheet: it becomes
+   OnSite's report that Monday, in the export's layout (dark header,
+   rows filled by stage, the red deposit cell, frozen header, filter,
+   A3 landscape). A job that joined or left the report since last week
+   is said in the evidence note. Her notes are kept from the base: her
+   words in a date column stay until OnSite has a date for that cell,
+   and her RFI list stays even then, because she decides when the list
+   closes (PO-13); the note says when OnSite shows it returned. The
+   day-count colours stay on the Items sheet only, because yellow and
+   red mean something else on the export. Rows inside the RFI-received
+   and awaiting-RFI bands keep her order from last week (the export's
+   own order there is not known). Without the file, or with one read
+   on or before the base's date, the draft carries her last report
+   forward in the old layout and the evidence note says why.
 3. **Review (the officer):** correct the draft on the **Items sheet**, in
    the drop folder, and save it there — and keep typing the PENDING list on
    the main sheet as today. Type the real *Assigned to* and *Date
@@ -394,9 +421,16 @@ Regression: `python ../scripts/regress_ba_report.py` (synthetic data only).
    nominated the permits mailbox for NSW certifier correspondence, IT
    granted the AI account read-only access, and an `outlook_email_search`
    scoped to that mailbox was verified working on 22 Oct 2026.
-   **The drafter side is built (issue #136, 3 Dec 2026); nothing fetches
-   the mailbox for the Monday run yet, so live drafts still come from OSC
-   alone.** How it works:
+   **Both halves are built (issue #136: the drafter side 3 Dec 2026, the
+   fetch step 7 Dec 2026), and the fetch is dormant until IT sets up its
+   access, so live drafts still come from OSC alone.** How it works:
+   - The Monday run fetches the mailbox file after the OSC snapshot
+     (`scripts/mail_fetch.py`): the emails of the last 120 days from every
+     folder except Deleted Items, Junk Email, Drafts and Outbox, read-only,
+     subject, time, sender's name, attachment flag and folder only. With no
+     settings it does nothing and says nothing. A fetch that fails is said
+     in the run's summary, leaves the earlier file as it was, and never
+     stops the draft.
    - The draft reads `runtime\permit-officer\state\mail\inbox.json` when it
      is there and was fetched on or after the base report's day
      (`scripts/mail_evidence.py` gives the file's shape). No file, a stale
@@ -414,15 +448,19 @@ Regression: `python ../scripts/regress_ba_report.py` (synthetic data only).
      pointed out for her to check and file in OSC. An email never resolves
      an item.
 
-   Still needed before it is live, both with IT (checked 3 Dec 2026):
-   - **An unattended way to fetch the mailbox.** The read access is a
-     Claude connector, which only works inside a Claude session. The 06:30
-     task has no sign-in to the mailbox.
-   - **More than the Inbox.** The AI account sees the Inbox only: text
-     search is refused, Sent Items is out of reach, and the Inbox held
-     about 19 emails in ten days, so mail filed into other folders is out
-     of reach as well. What goes out to the certifier or council cannot be
-     dated from the Inbox.
+   Still needed before it is live, with IT (checked 7 Dec 2026):
+   - **An app registration the scheduled task can sign in with.** One
+     Microsoft Graph permission, `Mail.Read` (application, read-only),
+     limited to the permits mailbox alone, and its four settings placed in
+     the git-ignored `permits-mail.env` on the server
+     (`../permits-mail.env.example`). This replaces both earlier gaps: it
+     needs nobody signed in, and it reads the whole mailbox. The AI
+     account's own access is a Claude connector that works only inside a
+     session and sees the Inbox only (Sent Items and filed mail out of
+     reach, text search refused).
+   - Then, ours: `mail_fetch.py --check` against the real mailbox, and a
+     Monday draft that cites a real email, checked against the pilot jobs.
+     The fetch has only ever run against a fake mailbox.
 
 ## Success measure
 

@@ -27,7 +27,9 @@ In order, stopping at the first problem with nothing half done:
    there was changed (a Save As), the newest changed copy is read. A draft still open in Excel, or
    one with no changes at all, is said in the summary.
 3. Snapshot: osc_snapshot.py under the osc-api virtual environment (read-only, production; a
-   passing network fault is retried). It runs before anything is copied or set aside.
+   passing network fault is retried). It runs before anything is copied or set aside. The mailbox
+   file is fetched next (mail_fetch.py), once IT has set its access up; until then, and whenever the
+   fetch fails, the draft is made without it and the summary says so.
 4. The base and her copy are copied into runtime\\permit-officer\\reports\\ under standard names;
    --restart LABEL renames the state file ba-items-first-seen.LABEL.json (nothing deleted), so the
    week starts clean apart from her edits.
@@ -64,6 +66,8 @@ HERE = Path(os.path.abspath(__file__)).parent
 REPO = HERE.parents[2]
 sys.path.insert(0, str(HERE))
 import mail_evidence  # noqa: E402
+import mail_fetch  # noqa: E402
+import osc_report  # noqa: E402
 import safe_files  # noqa: E402
 from ba_report_draft import DraftInputError, StateError, STATE_FILE, STATE_PREVIOUS, build_draft  # noqa: E402
 from ba_report_parse import officer_edits, parse_report  # noqa: E402
@@ -275,15 +279,17 @@ def deliver(files, drop, kept, force=False):
     return [Path(drop) / f.name for f in files]
 
 
-def verify_delivered(draft, delivered, base):
+def verify_delivered(draft, delivered, base, job_order=None):
     """Read the delivered draft back the way next Monday will: it is the file written, it keeps the
-    base's jobs in order, and its Items sheet reads back with no differences. Returns (jobs, rows)."""
+    jobs it was built with in order (``job_order``: OnSite's this week; without it, the base's), and
+    its Items sheet reads back with no differences. Returns (jobs, rows)."""
     if not filecmp.cmp(draft, delivered, shallow=False):
         raise RunError(f"{delivered} is not the draft that was written; check the drop folder")
-    got, want = parse_report(delivered), parse_report(base)
-    if [r["job_no"] for r in got["rows"]] != [r["job_no"] for r in want["rows"]]:
-        raise RunError(f"{delivered.name} does not hold the base report's jobs in order; "
-                       "check it before she does")
+    got = parse_report(delivered)
+    want = job_order if job_order is not None else [r["job_no"] for r in parse_report(base)["rows"]]
+    if [str(r["job_no"]) for r in got["rows"]] != [str(j) for j in want]:
+        raise RunError(f"{delivered.name} does not hold the {'OnSite' if job_order is not None else 'base'} "
+                       "report's jobs in order; check it before she does")
     back = officer_edits(delivered, draft)
     if back["edits"] or back["unmatched"]:
         raise RunError(f"{delivered.name} does not read back cleanly; next week's read-back of her edits "
@@ -359,8 +365,9 @@ def finish_self_check(check):
 
 
 def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, dry_run=False, force=False,
-        snapshot=None, gate=None):
+        snapshot=None, gate=None, fetch_mail=None):
     """The Monday run. ``snapshot(out_dir, jobs)`` replaces the production snapshot step in tests;
+    ``fetch_mail(path)``, when given, refreshes the mailbox file (mail_fetch.fetch_to; it never stops the run);
     ``gate()``, when given, is waited for after the snapshot and before anything is copied (the
     self-check); it stops the run by raising RunError."""
     # No draft while the office is closed for Christmas (PO-11d): she would not see it until work resumes.
@@ -385,8 +392,12 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
              if edited_src else "her edits: no earlier draft in the drop folder"),
             f"restart: state set aside as .{restart}.json" if restart else
             "state: as it was before this Monday's first run (a re-run)" if before_first.exists() else "state: carried on",
-            f"snapshot: jobs {','.join(jobs)} -> {state / 'snapshots'}",
+            f"snapshot: jobs {','.join(jobs)} -> {state / 'snapshots'}, and the BA report's own jobs and "
+            f"dates -> {state / 'report' / osc_report.REPORT_FILE}",
             f"draft: BA REPORT DRAFT - {asof:%d.%m.%Y}.xlsx -> {outputs}, delivered to {drop}"]
+    mail_file = state / "mail" / mail_evidence.MAIL_FILE
+    if fetch_mail:
+        plan.insert(4, f"mailbox: fetched when it is set up -> {mail_file}; a failed fetch never stops the draft")
     score = last_week_score(drafted, base_date, reports)
     scored_jobs = drafted_jobs(drafted, outputs, jobs)
     if score:
@@ -421,16 +432,31 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
 
     # The network step first: if OSC cannot be read, nothing has been copied or set aside.
     snap_dir = state / "snapshots"
+    # The report data is this week's read or nothing: last week's file is never drafted from. Without
+    # one (a read that was not asked for) the draft carries last week's report forward and says so.
+    report = state / "report" / osc_report.REPORT_FILE
+    report.unlink(missing_ok=True)
     if snapshot:
         snapshot(snap_dir, jobs)
     else:
         if not VENV_PYTHON.exists():
             raise RunError(f"the osc-api virtual environment is missing ({VENV_PYTHON})")
         done = subprocess.run([str(VENV_PYTHON), str(HERE / "osc_snapshot.py"), "--jobs", ",".join(jobs),
-                               "--out", str(snap_dir)])
+                               "--out", str(snap_dir), "--report", str(report)])
         if done.returncode != 0:
             raise RunError("the OSC snapshot did not complete (see above); nothing was copied or drafted")
     lap("snapshot")
+    # The mailbox only ever adds to the draft, so a fetch that fails is said and the run goes on. The
+    # file from an earlier fetch stays as it was, and the draft uses it only if it is recent enough.
+    mail_said = None
+    if fetch_mail:
+        try:
+            mail_said = fetch_mail(mail_file)
+        except Exception as exc:  # noqa: BLE001 (nothing about the mailbox may cost the draft)
+            why = str(exc) if isinstance(exc, mail_fetch.MailFetchError) else f"{type(exc).__name__}: {exc}"
+            mail_said = f"mailbox NOT fetched ({why}); the draft does not wait for it"
+        if mail_said:
+            lap("mailbox")
     if gate:
         gate()
         lap("self-check")
@@ -450,17 +476,18 @@ def run(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, restart=None, d
     draft, ev_md, evidence = build_draft(base, snap_dir, outputs, asof=asof.isoformat(), state_dir=state,
                                          jobs=jobs, edited=edited if use_edits else None,
                                          drafted=drafted if use_edits else None,
-                                         mail=state / "mail" / mail_evidence.MAIL_FILE)
+                                         mail=mail_file, report=report)
     lap("draft")
     # The kept copy is what next week's read-back compares her edits with, even if this Monday is re-run.
     delivered = deliver([Path(draft), Path(ev_md)], drop, outputs / "delivered", force=force)
-    checked = verify_delivered(Path(draft), delivered[0], base)
+    checked = verify_delivered(Path(draft), delivered[0], base,
+                               evidence["job_order"] if evidence.get("layout") == "onsite-export" else None)
     lap("delivery")
     scored = score_last_week(score, drafted, base, base_src, scored_jobs) if score else None
     if scored:
         lap("score")
     return {"plan": plan, "moved": moved, "draft": draft, "evidence": evidence, "delivered": delivered,
-            "found": found, "checked": checked, "took": took, "scored": scored}
+            "found": found, "checked": checked, "took": took, "scored": scored, "mail": mail_said}
 
 
 def _summary(result):
@@ -468,6 +495,8 @@ def _summary(result):
     lines = [f"Draft: {result['draft']}", "Delivered: " + ", ".join(str(p) for p in result["delivered"]),
              "Read back from the drop folder: {} jobs, {} Items rows".format(*result["checked"])]
     lines += [f"Her edits: {n}" for n in result["found"]]
+    if result.get("mail"):
+        lines.append("Mailbox: " + result["mail"])
     if result["moved"]:
         lines.append("State set aside: " + ", ".join(p.name for p in result["moved"]))
     for j in ev["jobs"]:
@@ -530,7 +559,7 @@ def record_run(runtime, asof, mode, outcome, detail=""):
 
 
 def weekly(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, scheduled=False, contact=None, restart=None,
-           dry_run=False, force=False, self_check=True, snapshot=None):
+           dry_run=False, force=False, self_check=True, snapshot=None, fetch_mail=None):
     """One run as the command line asks for it: (exit code, what to print). Scheduled runs (Monday to
     Wednesday, twice a day) do nothing once the Monday's draft is in the drop folder. Whenever a run
     stops with no draft there, a note saying why is left there for her, and removed once the draft is
@@ -551,7 +580,7 @@ def weekly(asof, jobs, archive=ARCHIVE, drop=DROP, runtime=RUNTIME, scheduled=Fa
     gate = (lambda: print(finish_self_check(check), flush=True)) if check else None
     try:
         result = run(asof, jobs, archive=Path(archive), drop=drop, runtime=runtime, restart=restart,
-                     dry_run=dry_run, force=force, snapshot=snapshot, gate=gate)
+                     dry_run=dry_run, force=force, snapshot=snapshot, gate=gate, fetch_mail=fetch_mail)
         if result.get("dry_run") and gate:
             gate()
     except Exception as exc:  # noqa: BLE001 (every stop is recorded and, with no draft out, said to her)
@@ -613,7 +642,7 @@ def main(argv):
               "business-day counts would miss them")
     code, text = weekly(asof, jobs, archive=Path(args.archive), drop=Path(args.drop), scheduled=args.scheduled,
                         contact=args.contact, restart=args.restart, dry_run=args.dry_run, force=args.force,
-                        self_check=not args.no_self_check)
+                        self_check=not args.no_self_check, fetch_mail=mail_fetch.fetch_to)
     print(text, file=sys.stderr if code else sys.stdout)
     return code
 

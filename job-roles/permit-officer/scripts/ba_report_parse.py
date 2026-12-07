@@ -362,6 +362,23 @@ def officer_edits(edited_path, drafted_path):
     return out
 
 
+def rfi_cell(g):
+    """Read the RFI-items cell ({raw, date}) into its PENDING list, in place; returns it. Also used
+    for a row rebuilt from OnSite data (osc_report.py), which has no workbook cell behind it."""
+    # Only a "PENDING ..." list is items; other text ("AWAITING RFI") is carried verbatim.
+    is_text = g["date"] is None and bool(g["raw"])
+    g["pending"] = is_text and bool(re.match(r"^\s*PENDING\b", str(g["raw"]), re.I))
+    g["other_text"] = is_text and not g["pending"]
+    pending_text, resolved_text = split_pending_resolved(str(g["raw"])) if g["pending"] else ("", "")
+    g["items"] = parse_items(pending_text) if g["pending"] else []
+    g["unclosed"] = unclosed_brackets(pending_text)  # said on the pilot job's flags
+    g["resolved"] = parse_items(resolved_text) if resolved_text else []
+    for r in g["resolved"]:
+        r["date_resolved"] = text_to_iso(r["state"])
+    g.setdefault("item_cols_present", False)
+    return g
+
+
 def parse_report(path):
     """Return the row model for one workbook.
 
@@ -422,17 +439,7 @@ def parse_report(path):
                 val = cells.get(c["letter"], "")
                 val = val.strip() if isinstance(val, str) else val
                 row["extra"][c["header"]] = {"raw": val, "date": serial_to_iso(val) if val not in (None, "") else None}
-        g = row["submit_all_rfi_items"]
-        # Only a "PENDING ..." list is items; other text ("AWAITING RFI") is carried verbatim.
-        is_text = g["date"] is None and bool(g["raw"])
-        g["pending"] = is_text and bool(re.match(r"^\s*PENDING\b", str(g["raw"]), re.I))
-        g["other_text"] = is_text and not g["pending"]
-        pending_text, resolved_text = split_pending_resolved(str(g["raw"])) if g["pending"] else ("", "")
-        g["items"] = parse_items(pending_text) if g["pending"] else []
-        g["unclosed"] = unclosed_brackets(pending_text)  # said on the pilot job's flags
-        g["resolved"] = parse_items(resolved_text) if resolved_text else []
-        for r in g["resolved"]:
-            r["date_resolved"] = text_to_iso(r["state"])
+        g = rfi_cell(row["submit_all_rfi_items"])
         if len(legacy_letters) == len(ITEM_FIELDS):
             attach_item_columns(g, cells, legacy_letters)
         else:

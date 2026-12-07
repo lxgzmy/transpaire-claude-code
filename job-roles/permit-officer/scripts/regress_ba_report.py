@@ -102,6 +102,8 @@ from ba_weekly_run import (NOTICE_NAME, REPORT_NAME, RUN_LOG, SCHEDULE_DAYS, SCH
                            _summary, draft_monday, drafted_jobs, find_base, find_last_draft, finish_self_check,
                            last_week_score, run, verify_delivered, weekly)
 import mail_evidence
+import mail_fetch
+import osc_report
 import safe_files
 from compare_ba_report import compare
 import nsw_holidays
@@ -1354,6 +1356,243 @@ def mail_evidence_checks(tmp, check):
         check("mail: an unreadable mailbox file never stops the draft", False, repr(exc))
 
 
+def mail_fetch_checks(tmp, check):
+    """24. The mailbox fetch (issue #136): its own tests on a fake Microsoft Graph, and the Monday run
+    with a fetch that works, one that fails and none at all. Nothing here reaches a mailbox."""
+    here = Path(os.path.abspath(__file__)).parent
+    done = subprocess.run([sys.executable, str(here / "test_mail_fetch.py")], capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", env=dict(os.environ, BA_TEST_TMP=str(tmp)))
+    check("mail fetch: every folder and page read, waste folders left out, read-only, retries, no secret shown",
+          done.returncode == 0, (done.stdout + done.stderr)[-600:])
+    archive, drop, rt = tmp / "mf-archive", tmp / "mf-drop", tmp / "mf-rt"
+    for d in (archive, drop):
+        d.mkdir()
+    synth_prev_report(archive / "BA REPORT - 19.10.2026.xlsx")
+
+    def fake_snapshot(folder, jobs):
+        folder.mkdir(parents=True, exist_ok=True)
+        snap = synth_snapshot_90002()
+        snap["retrievedAtUtc"] = "2026-10-26T00:00:00Z"
+        (folder / "90002.json").write_text(json.dumps(snap), encoding="utf-8")
+
+    def fetched(path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"fetchedAtUtc": "2026-10-25T19:30:00Z", "folders": ["Inbox"], "emails": []}),
+                        encoding="utf-8")
+        return "mailbox fetched: 0 email(s) of the last 120 days from 0 folder(s)"
+
+    def refused(path):
+        raise mail_fetch.MailFetchError("reading the emails: HTTP 403 (ErrorAccessDenied: Access is denied.)")
+
+    def broken(path):
+        raise KeyError("id")
+
+    args = dict(archive=archive, drop=drop, runtime=rt, snapshot=fake_snapshot)
+    plan = run(date(2026, 10, 26), ["90002"], dry_run=True, fetch_mail=fetched, **args)["plan"]
+    ok = run(date(2026, 10, 26), ["90002"], fetch_mail=fetched, **args)
+    check("mail fetch: the Monday run fetches the mailbox file, the draft reads it and the summary says so",
+          any(ln.startswith("mailbox: fetched when it is set up") for ln in plan)
+          and any(n.startswith("mailbox read 2026-10-25") for n in ok["evidence"]["notes"])
+          and "Mailbox: mailbox fetched: 0 email(s)" in _summary(ok) and "mailbox" in ok["took"],
+          str(ok["evidence"]["notes"]))
+    for name, how, word in (("refused", refused, "HTTP 403"), ("broken", broken, "KeyError")):
+        out = run(date(2026, 10, 26), ["90002"], fetch_mail=how, force=True, **args)
+        check(f"mail fetch: a fetch that is {name} is said and never costs the draft",
+              len(out["delivered"]) == 2 and out["mail"].startswith("mailbox NOT fetched (") and word in out["mail"]
+              and "the draft does not wait for it" in _summary(out), str(out.get("mail")))
+    quiet = run(date(2026, 10, 26), ["90002"], fetch_mail=lambda path: None, force=True, **args)
+    check("mail fetch: with the mailbox not set up the run says nothing about it",
+          quiet["mail"] is None and "Mailbox" not in _summary(quiet) and "mailbox" not in quiet["took"])
+
+
+def export_format_checks(tmp, check):
+    """29. The draft in the OnSite export's layout (issue #138). With the report data the snapshot step
+    reads, the main sheet is OnSite's report that Monday: its jobs, dates, order and colours, with the
+    officer's notes kept from her last report. Without that data the draft carries her last report
+    forward as before. Every job here is made up."""
+    def stamp(day, hour=0):
+        return f"{day}T{hour:02d}:00:00Z"
+
+    def job(no, acts, site_booked=None, site_ticked=None, marketer="SYNTH CO"):
+        acts = list(acts) + [dict(act(99, "i) Site Start (Physical)", site_ticked), bookedStartDate=(
+            stamp(site_booked) if site_booked else None))]
+        return {"job": {"jobID": f"guid-{no}", "contractNumber": no,
+                        "siteAddress": {"lotNumber": no[-2:], "line1": f"({no[-2:]}) Sample Road", "line2": "(Sample Estate)",
+                                        "suburb": "NOWHERE", "state": "NSW", "postcode": "0000"},
+                        "customFieldValues": [{"customFieldID": "F-MKT", "value": marketer}]},
+                "activities": acts}
+
+    D = osc_report.COMPLETION
+    lodged = lambda day: act(1, D["submit_for_ba"] + " Application", day)
+    rfi = lambda day: act(2, D["received_rfi"], day)
+    approved = lambda day: act(5, D["ba_received"] + " from Certifier", day)
+    receive = dict(act(3, "Receive Engineering - Piers, Footings & Slab Design", "2026-10-02"),
+                   _messages=[{"createdOnUtc": stamp("2026-10-01", 20)}], _alerts=[{"createdOnUtc": stamp("2026-10-05", 15)}])
+    report = {"retrievedAtUtc": stamp("2026-12-06", 19), "preConstructionJobs": 9,
+              "customFields": {"F-MKT": "Marketing Company"},
+              "jobs": [
+                  job("91001", [lodged("2026-08-01"), rfi("2026-08-10"), approved("2026-11-01"),
+                                act(6, D["deposit_paid"], "2026-11-03")], site_booked="2026-12-20"),
+                  job("91002", [lodged("2026-08-02"), rfi("2026-08-11"), approved("2026-11-02"),
+                                act(6, D["deposit_paid"], "2026-11-04")], site_booked="2026-12-10"),
+                  job("91003", [lodged("2026-08-03"), rfi("2026-08-12"), approved("2026-11-10")]),
+                  job("91004", [lodged("2026-08-04"), rfi("2026-08-13"), approved("2026-11-05"),
+                                act(6, D["deposit_paid"], "2026-11-06")]),
+                  job("91005", [lodged("2026-09-01"), rfi("2026-09-10"), receive,
+                                act(4, D["received_covenant"] + " & Upload to OSC", "2026-09-05", na=True)]),
+                  job("91006", [lodged("2026-09-02"), rfi("2026-12-02"),
+                                act(4, D["submit_all_rfi_items"], "2026-12-03")]),
+                  job("91007", [lodged("2026-12-01")]),
+                  job("91008", [lodged("2026-07-01"), rfi("2026-07-10")], site_ticked="2026-12-01"),
+                  job("91010", [act(1, D["submit_for_ba"] + " Application")]),
+              ]}
+    got = {r["job_no"]: r for r in osc_report.rows(report)}
+    check("export: a job is listed once lodged for BA and until its site start is ticked",
+          sorted(got) == ["91001", "91002", "91003", "91004", "91005", "91006", "91007"], str(sorted(got)))
+    check("export: the row colour follows the job's stage",
+          [got[j]["band"] for j in ("91001", "91003", "91005", "91007")]
+          == [osc_report.BAND_SITE_START, osc_report.BAND_APPROVED, osc_report.BAND_RFI, osc_report.BAND_AWAITING],
+          str({j: r["band"] for j, r in got.items()}))
+    c5 = got["91005"]["cells"]
+    check("export: Receive Eng is the latest message or alert on the step, on the office's clock",
+          c5["receive eng"] == "2026-10-06", str(c5["receive eng"]))
+    check("export: a not-applicable step still shows the date it carries, as the export does",
+          c5["received_covenant"] == "2026-09-05", str(c5["received_covenant"]))
+    check("export: site start is the booked start, and a job with no RFI yet reads AWAITING RFI",
+          got["91001"]["cells"]["site_start_physical"] == "2026-12-20"
+          and got["91007"]["cells"]["received_rfi"] == "AWAITING RFI")
+    check("export: the marketer is the job's Marketing Company and the address is built from its parts",
+          got["91001"]["marketer"] == "SYNTH CO"
+          and got["91001"]["address"] == "Lot 01, (01) Sample Road, (Sample Estate), NOWHERE NSW 0000", got["91001"]["address"])
+
+    # Her last report: 91006 above 91005, her notes in H, I and L, and 91009 which OnSite no longer lists.
+    addr = lambda n: f"Lot {n}, ({n}) Sample Road, (Sample Estate), NOWHERE NSW 0000"
+    base = tmp / "BA REPORT - 30.11.2026.xlsx"
+    xlsx_min.write_xlsx(base, [[(h, xlsx_min.S_HEADER) for h in HEADER],
+                               row16("91006", addr("06"), serial("2026-09-02"), "AWAITING RFI - CHASED 25/11", "",
+                                     "PENDING ENERGY REPORT"),
+                               row16("91005", addr("05"), serial("2026-09-01"), serial("2026-09-10"), "",
+                                     "PENDING S68 APPROVAL", eng=("", serial("2026-10-02"), "", "PENDING REVIEW")),
+                               row16("91003", addr("03"), serial("2026-08-03"), serial("2026-08-12"), "",
+                                     serial("2026-11-08"), ba=serial("2026-11-10")),
+                               row16("91004", addr("04"), serial("2026-08-04"), serial("2026-08-13"), "",
+                                     serial("2026-11-04"), ba=serial("2026-11-05"), dep=serial("2026-11-06")),
+                               row16("91009", addr("09"), serial("2026-06-01"), serial("2026-06-10"), "",
+                                     serial("2026-09-01"), ba=serial("2026-09-02"))])
+    snaps, state, rep = tmp / "snaps-x", tmp / "state-x", tmp / "state-x" / "report" / osc_report.REPORT_FILE
+    snaps.mkdir()
+    rep.parent.mkdir(parents=True)
+    rep.write_text(json.dumps(report), encoding="utf-8")
+    (snaps / "91005.json").write_text(json.dumps({"retrievedAtUtc": stamp("2026-12-06", 19), "contractNumber": "91005",
+                                                  "activities": [], "alerts": [], "documents": []}), encoding="utf-8")
+    draft, _, ev = build_draft(base, snaps, tmp / "out-x", asof="2026-12-07", state_dir=state, jobs=["91005"],
+                               report=rep)
+    z = zipfile.ZipFile(draft)
+    xml = z.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    style = {m.group(1): int(m.group(2)) for m in re.finditer(r'<c r="([A-Z]+\d+)" s="(\d+)"', xml)}
+    parsed = parse_report(draft)
+    order = [r["job_no"] for r in parsed["rows"]]
+    row_of = {j: n + 2 for n, j in enumerate(order)}
+    by = {r["job_no"]: r for r in parsed["rows"]}
+    F = xlsx_min.X_FILLS
+    check("export: rows run site start booked (by date), approved (by date), RFI received in her order, then awaiting",
+          order == ["91002", "91001", "91004", "91003", "91006", "91005", "91007"] and ev["job_order"] == order,
+          str(order))
+    check("export: the sheet has the export's set-up (dark header, frozen, filtered, A3 landscape, row 1 on each page)",
+          style["A1"] == xlsx_min.S_X_HEADER and 'state="frozen"' in xml and "<autoFilter" in xml
+          and 'paperSize="8"' in xml and "_xlnm.Print_Titles" in z.read("xl/workbook.xml").decode("utf-8"))
+    check("export: each row is filled by its stage, and dates stay dates",
+          [style[f"A{row_of[j]}"] for j in ("91002", "91004", "91006", "91007")]
+          == [F["yellow"][0], F["green"][0], F["grey"][0], F["white"][0]]
+          and style[f"D{row_of['91002']}"] == F["yellow"][1] and by["91002"]["submit_for_ba"]["date"] == "2026-08-02",
+          str({j: style[f"A{row_of[j]}"] for j in order}))
+    check("export: approved with the deposit not paid shows the red cell; paid does not",
+          style[f"N{row_of['91003']}"] == xlsx_min.S_X_UNPAID and style[f"N{row_of['91004']}"] == F["green"][1])
+    check("export: her note stays where OnSite has no date, shown as a note",
+          by["91005"]["extra"]["Forward Engineering to Certifier"]["raw"] == "PENDING REVIEW"
+          and style[f"H{row_of['91005']}"] == F["grey"][2], str(by["91005"]["extra"]))
+    check("export: her words give way once OnSite has the date",
+          by["91006"]["received_rfi"]["date"] == "2026-12-02", str(by["91006"]["received_rfi"]))
+    flags6 = next(j["flags"] for j in ev["jobs"] if j["job_no"] == "91006")
+    check("export: her RFI list stays even when OnSite shows the information returned, and that is said",
+          by["91006"]["submit_all_rfi_items"]["raw"] == "PENDING ENERGY REPORT"
+          and style[f"L{row_of['91006']}"] == F["white"][2]
+          and any("returned on 03/12/2026" in f for f in flags6), str(flags6))
+    check("export: OnSite's dates replace last week's, and its own AWAITING RFI is shown as a note",
+          by["91005"]["extra"]["Receive Engineering"]["date"] == "2026-10-06"
+          and by["91007"]["received_rfi"]["raw"] == "AWAITING RFI" and style[f"I{row_of['91007']}"] == F["white"][2])
+    check("export: a job that joined and one that left are said, and no row is kept for the one that left",
+          any("new on the report this week" in n and "91007" in n for n in ev["notes"])
+          and any("no longer on the report" in n and "91009" in n for n in ev["notes"]) and "91009" not in order,
+          str(ev["notes"]))
+    items = items_rows(draft)
+    back = ba_weekly_run.officer_edits(draft, draft)
+    check("export: the Items sheet is unchanged in kind (the pilot job's item, aged) and reads back cleanly",
+          ("91005", "S68 APPROVAL") in items and not back["edits"] and not back["unmatched"]
+          and not any(j == "91006" for j, _ in items), str(sorted(items)))
+
+    # Without this week's data the draft is as it was before: her last report carried forward.
+    d0, _, ev0 = build_draft(base, snaps, tmp / "out-x0", asof="2026-12-07", state_dir=tmp / "state-x0",
+                             jobs=["91005"], report=tmp / "no-such" / osc_report.REPORT_FILE)
+    xml0 = zipfile.ZipFile(d0).read("xl/worksheets/sheet1.xml").decode("utf-8")
+    check("export: with no report data the draft carries her last report forward, in the old layout, and says nothing",
+          ev0["layout"] == "carried" and [r["job_no"] for r in parse_report(d0)["rows"]][0] == "91006"
+          and "<autoFilter" not in xml0 and not any("OnSite report data" in n for n in ev0["notes"]), str(ev0["notes"]))
+    rep.write_text(json.dumps(dict(report, retrievedAtUtc=stamp("2026-11-30", 19))), encoding="utf-8")
+    _, _, ev1 = build_draft(base, snaps, tmp / "out-x1", asof="2026-12-07", state_dir=tmp / "state-x1",
+                            jobs=["91005"], report=rep)
+    rep.write_text("{not json", encoding="utf-8")
+    _, _, ev2 = build_draft(base, snaps, tmp / "out-x2", asof="2026-12-07", state_dir=tmp / "state-x2",
+                            jobs=["91005"], report=rep)
+    check("export: last week's data, or a file that cannot be read, is never drafted from, and the draft says why",
+          ev1["layout"] == ev2["layout"] == "carried"
+          and any("not after the base report" in n for n in ev1["notes"])
+          and any("could not be read" in n for n in ev2["notes"]), str(ev1["notes"] + ev2["notes"]))
+
+    # The headers OnSite shortened on 7 Dec 2026 still feed the engineering item.
+    short = tmp / "BA REPORT - 23.11.2026.xlsx"
+    head = [h.replace("Receive Engineering", "Receive Eng").replace("Review Engineering", "Review Eng") for h in HEADER]
+    xlsx_min.write_xlsx(short, [[(h, xlsx_min.S_HEADER) for h in head],
+                                row16("91005", addr("05"), serial("2026-09-01"), serial("2026-09-10"), "",
+                                      "PENDING S68 APPROVAL", eng=(serial("2026-09-20"), serial("2026-10-02"), "", ""))])
+    cyc = column_cycle("ENGINEERING", parse_report(short)["rows"][0], None)
+    check("export: the shortened Receive Eng and Review Eng headers still date the engineering item",
+          bool(cyc) and cyc["since"] == "2026-10-02", str(cyc))
+
+    # The Monday run: this week's read is used, and last week's file is cleared before the snapshot.
+    archive, drop, rt = tmp / "archive-x", tmp / "drop-x", tmp / "rt-x"
+    for d in (archive, drop):
+        d.mkdir()
+    shutil.copyfile(base, archive / base.name)
+    live = rt / "state" / "report" / osc_report.REPORT_FILE
+
+    def snapshot_with_report(folder, jobs):
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "91005.json").write_text(json.dumps({"retrievedAtUtc": stamp("2026-12-06", 19),
+                                                       "contractNumber": "91005", "activities": [], "alerts": [],
+                                                       "documents": []}), encoding="utf-8")
+        live.parent.mkdir(parents=True, exist_ok=True)
+        live.write_text(json.dumps(report), encoding="utf-8")
+
+    done = run(date(2026, 12, 7), ["91005"], archive=archive, drop=drop, runtime=rt, snapshot=snapshot_with_report)
+    check("export: the Monday run delivers the draft in the export's layout and reads it back in OnSite's order",
+          done["evidence"]["layout"] == "onsite-export" and done["checked"][0] == 7
+          and (drop / "BA REPORT DRAFT - 07.12.2026.xlsx").exists(), str(done.get("checked")))
+    try:
+        verify_delivered(Path(done["draft"]), done["delivered"][0], archive / base.name, ["91001", "91002"])
+        check("export: a delivered draft whose jobs are not OnSite's is caught", False, "no error")
+    except RunError as exc:
+        check("export: a delivered draft whose jobs are not OnSite's is caught", "OnSite report's jobs" in str(exc), str(exc))
+
+    def snapshot_without_report(folder, jobs):
+        folder.mkdir(parents=True, exist_ok=True)
+
+    again = run(date(2026, 12, 7), ["91005"], archive=archive, drop=drop, runtime=rt, force=True,
+                snapshot=snapshot_without_report)
+    check("export: a run whose snapshot brought no report data does not reuse the earlier file",
+          again["evidence"]["layout"] == "carried" and not live.exists(), str(again["evidence"].get("layout")))
+
+
 def hardening_checks(tmp, check, snapshot_tests=None):
     """22. Fewer silent misses, and a quicker check for her: each row says what changed since the draft
     she checked; a day count in her note that differs from the row's limit is raised; her Save As copy
@@ -1991,6 +2230,8 @@ def main():
         ongoing_checks(tmp, check)
         hardening_checks(tmp, check, snapshot_tests)
         mail_evidence_checks(tmp, check)
+        mail_fetch_checks(tmp, check)
+        export_format_checks(tmp, check)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
