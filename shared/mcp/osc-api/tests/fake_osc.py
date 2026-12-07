@@ -164,10 +164,12 @@ class FakeOSC:
                                                 for k, v in (custom or {}).items()]}
         return jid
 
-    def add_activity(self, job_id, seq, description, done=None) -> str:
+    def add_activity(self, job_id, seq, description, done=None, ticked_days_ago=None) -> str:
         aid = _id()
         self.activities[aid] = {"jobActivityID": aid, "jobID": job_id, "sequence": seq,
                                 "description": description, "completionDate": done, "isNotApplicable": False,
+                                "completionDateLastUpdatedOnUtc":
+                                    None if ticked_days_ago is None else _now(ticked_days_ago),
                                 "forecastedStartDate": _now(), "hasCompletionQuestions": False}
         return aid
 
@@ -227,8 +229,9 @@ class FakeOSC:
         flt = params.get("$filter")
         if flt:
             rows = [r for r in rows if self._match(r, flt)]
-        if params.get("$orderby") == "createdOnUtc desc":
-            rows.sort(key=lambda r: r.get("createdOnUtc") or "", reverse=True)
+        order = (params.get("$orderby") or "").split()
+        if len(order) == 2 and order[1] == "desc":
+            rows.sort(key=lambda r: r.get(order[0]) or "", reverse=True)
         if params.get("$top"):
             rows = rows[: int(params["$top"])]
         # production's OData answers carry a context link with the server's host name in it

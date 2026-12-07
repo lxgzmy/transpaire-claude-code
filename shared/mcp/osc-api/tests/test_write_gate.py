@@ -796,6 +796,26 @@ class StaleCopyTests(GateTestCase):
         self.assertFalse(info["live_check"]["live"])
         self.assertEqual(self.fake.writes, [])
 
+    async def test_an_old_tick_does_not_make_a_frozen_copy_live(self):
+        self.fake.add_activity(self.fake.job_id, 7, "Order Soil Test", done="2026-08-20T00:00:00Z",
+                               ticked_days_ago=53)
+        info = await server.osc_token_info()
+        self.assertFalse(info["live_check"]["live"])
+        self.assertEqual(info["live_check"]["idle_days"], 53)
+        self.assertIn("last activity was ticked", info["live_check"]["reason"])
+
+    async def test_a_quiet_month_for_new_jobs_is_not_a_frozen_copy(self):
+        # 7 Dec 2026: the newest job was 31 days old, activities were being ticked that morning,
+        # and the newest job alone refused every change.
+        self.fake.add_activity(self.fake.job_id, 7, "Order Soil Test", done="2026-12-07T00:00:00Z",
+                               ticked_days_ago=0)
+        info = await server.osc_token_info()
+        self.assertTrue(info["live_check"]["live"])
+        self.assertEqual(info["live_check"]["age_days"], 53)
+        self.assertEqual(info["live_check"]["idle_days"], 0)
+        out = await self.prepare("PATCH", f"/api/Jobs/{self.fake.job_id}", body={"siteAddress": {"suburb": "X"}})
+        self.assertTrue(out["ok"], out)
+
 
 class ApiVersionTests(GateTestCase):
     async def test_a_call_without_the_api_version_header_is_refused(self):

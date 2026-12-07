@@ -39,7 +39,7 @@ guardrail enforced.
 - **Pre-flight, first call of any OSC task: `osc_token_info`.** Check
   `config.environment` is `production` and `live_check.live` is true. A false
   `live_check` means the connection is answering from a stale copy (newest job
-  older than 30 days): stop, say so in one line, write nothing.
+  and last activity tick both older than 30 days): stop, say so in one line, write nothing.
 - The **write switch** `OSC_ENABLE_WRITES` is set in the `.mcp.json` `env`
   block and beats `production.env`. The server is a child of the session,
   started fresh each time, so a session showing `enable_writes: false` while
