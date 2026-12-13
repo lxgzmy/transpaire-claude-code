@@ -81,8 +81,9 @@ Retired:
 
 Planned:
 
-- **`ca-email-intake`** — variation-request flavour of intake. Blocked on the
-  variation manual transcription.
+- **`ca-email-intake`** — variation-request flavour of intake. Rules transcribed 13 Dec 2026
+  (`rules/variation-rules.md`); not proposed until its open questions are
+  answered.
 
 ## Where `/new-contract-template` saves its documents
 

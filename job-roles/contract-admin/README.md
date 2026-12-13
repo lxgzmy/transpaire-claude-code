@@ -26,9 +26,10 @@ Proof-of-concept, read-only and draft-first. Three workflows:
    from issue #34's Word items 1–9: client/job, detail fields, activities,
    request-email attachments and contacts. OSC writes are approved per call;
    DataBuild is excluded and does not block this intake.
-3. **Variation Stage 1** (not started) — variation type decision → OSC variation +
+3. **Variation Stage 1** (rules transcribed 13 Dec 2026, no workflow built) — variation type decision → OSC variation +
    workflow templates → Z-Drive Excel variation → OSC document generation → PDF
-   filing → staff alert. Blocked on transcribing `rules/variation-rules.md`.
+   filing → staff alert. Rules in `rules/variation-rules.md` (issue #127); the
+   OSC steps stay a person's (its API cannot do them), open questions with the business.
 
 General `Z:` drive help (search, save-location advice, duplicate/clutter
 reporting) is **company-wide, not role-specific** — it lives in the org-level
@@ -67,7 +68,7 @@ only the job-specific `Z:` rules (`JD-10`, `scripts/new_job_folders.ps1`).
 |---|---|
 | `CLAUDE.md` | Role context, scope, systems, rules pointers, HITL. |
 | `workflows/` | One spec per workflow. `new-contract.md` built; variation stage 1 to come. |
-| `rules/` | Transcribed, testable business rules. `job-details.md` (`JD-*`) and `contract-docs.md` (`CD-*`) transcribed; `variation-rules.md` still a stub. |
+| `rules/` | Transcribed, testable business rules. `job-details.md` (`JD-*`) and `contract-docs.md` (`CD-*`) transcribed; `variation-rules.md` (`VR-*`) transcribed. |
 | `scripts/` | The workflow pipeline: email → extraction → template fill → PDF export, plus probes, diff tools and the three test suites. See [scripts/README.md](scripts/README.md). |
 | `skills/` | Role-only skills, authored and documented here. `new-contract-template` built (registered in `../../.claude/skills/`). |
 | `reference/` | Pointers to source manuals (never the manuals themselves). |
