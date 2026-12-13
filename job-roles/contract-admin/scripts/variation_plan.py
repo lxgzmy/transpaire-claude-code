@@ -1,0 +1,130 @@
+r"""Work out a Stage 1 variation's names and totals (rules/variation-rules.md, VR-*). Stdlib only.
+
+    python variation_plan.py --job 26049 --kind owner --existing VAR-001 VAR-021 --topic "Change of Address"
+    python variation_plan.py --job 26049 --kind internal
+    python variation_plan.py --job 26049 --kind owner --construction --item 2 1650 --item 1 0
+
+Read-only: it reads nothing from OSC or Z: and writes nothing. A person gives
+the job number, the type (their call, VR-1.3), the references the job's
+Variations tab already holds, and whether the job is in construction. It
+prints the reference, the summary, the workflow and document templates, the
+folder and file names, and the totals the spreadsheet template would show.
+Anything the manual does not settle stops with the reason instead of a guess.
+"""
+import argparse
+import re
+import sys
+from decimal import ROUND_HALF_UP, Decimal
+
+OWNER, INTERNAL = "owner", "internal"
+FIRST = {OWNER: 1, INTERNAL: 21}
+OWNER_LAST = 20  # internal references start at 021 (VR-1.2)
+REFERENCE = re.compile(r"^\s*VAR\s*-\s*(\d{3})\s*$", re.I)
+VARIATIONS_FOLDER = r"ESTIMATING\1. SALES\2. VARIATIONS"
+SPREADSHEET_TEMPLATE = "VARIATION TEMPLATE - COPY INTO VARIATION.xlsx"
+WORKFLOW = {OWNER: "9.1 - Post Contract Variation - Initial Request",
+            INTERNAL: "9.4 - Internal Variation Part 1"}
+APPENDED = {OWNER: "9.2 - Post Contract Variation - Pre Acceptance (at APPEND Pre-Signature Variation Template)"}
+CENT = Decimal("0.01")
+
+
+class PlanError(ValueError):
+    """A reason the plan cannot be worked out, worded for the person."""
+
+
+def next_reference(kind, existing=()):
+    """(number, flags): one above the highest the job holds in the type's range (VR-2)."""
+    if kind not in FIRST:
+        raise PlanError(f"The type must be {OWNER} or {INTERNAL}, not {kind!r}.")
+    flags, used = [], []
+    for ref in existing:
+        found = REFERENCE.match(str(ref))
+        if not found:
+            raise PlanError(f"\"{ref}\" is not a VAR-000 reference, so the next number cannot be worked out.")
+        number = int(found.group(1))
+        if str(ref).strip().upper() != f"VAR-{number:03d}":
+            flags.append(f"OSC holds \"{ref}\", read as VAR-{number:03d} (VR-2.3).")
+        used.append(number)
+    mine = [n for n in used if (n <= OWNER_LAST) == (kind == OWNER) and n >= 1]
+    number = max(mine, default=FIRST[kind] - 1) + 1
+    if kind == OWNER and number > OWNER_LAST:
+        raise PlanError("The job already holds VAR-020. The manual does not say what an owner variation "
+                        "takes next, so a person chooses the reference (VR-2.4).")
+    if number > 999:
+        raise PlanError("The job already holds VAR-999.")
+    return number, flags
+
+
+def totals(items):
+    """The template's totals for (qty, unit price incl. GST) rows, in dollars and cents (VR-5.4)."""
+    inc = sum((Decimal(str(q)) * Decimal(str(p)) for q, p in items), Decimal(0))
+    ex = (inc / Decimal("1.1")).quantize(CENT, ROUND_HALF_UP)
+    gst = (ex * Decimal("0.1")).quantize(CENT, ROUND_HALF_UP)
+    return {"excluding_gst": ex, "gst": gst, "total": ex + gst}
+
+
+def plan(job, kind, existing=(), topic="", construction=False, items=()):
+    job = str(job).strip()
+    if not re.fullmatch(r"\d{5}", job):
+        raise PlanError(f"The file name takes a 5-digit job number; \"{job}\" is not one (VR-5.2).")
+    number, flags = next_reference(kind, existing)
+    reference = f"VAR-{number:03d}"
+    if kind == INTERNAL:
+        word, document = "Internal Variation", "Variation Template - Internal Variation"
+    elif construction:
+        word, document = "Building Variation", "Variation Template - Building Variation"
+        flags.append("Building Variation wording: no live record uses it; confirm (open question 1).")
+    else:
+        word, document = "Variation", "Variation Template - Post Contract Variation"
+    topic = re.sub(r"\s+", " ", str(topic or "")).strip()
+    stem = f"VAR-{job}{number:03d}"
+    out = {
+        "reference": reference,
+        "summary": f"{word} - {number:03d}" + (f" ({topic})" if topic else ""),
+        "workflow_template": WORKFLOW[kind],
+        "appended_template": APPENDED.get(kind, ""),
+        "document_template": document,
+        "folder": rf"{VARIATIONS_FOLDER}\{reference}",
+        "spreadsheet_template": SPREADSHEET_TEMPLATE,
+        "spreadsheet": f"{stem}.xlsx",
+        "pdf": f"{stem}.pdf",
+        "osc_document": "Document Type Sales Docs, Move Option Move",
+        "alert_subject": "" if kind == INTERNAL else f"Variation - {number:03d}",
+        "flags": flags,
+    }
+    if items:
+        out["totals"] = totals(items)
+    return out
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--job", required=True, help="5-digit job number")
+    ap.add_argument("--kind", required=True, choices=[OWNER, INTERNAL])
+    ap.add_argument("--existing", nargs="*", default=[], help="references the job already holds in OSC")
+    ap.add_argument("--topic", default="")
+    ap.add_argument("--construction", action="store_true", help="the job is in construction")
+    ap.add_argument("--item", nargs=2, action="append", default=[], metavar=("QTY", "UNIT_PRICE_INC_GST"))
+    a = ap.parse_args(argv)
+    try:
+        result = plan(a.job, a.kind, a.existing, a.topic, a.construction, a.item)
+    except PlanError as exc:
+        print(f"STOP: {exc}")
+        return 1
+    except ArithmeticError:
+        print("STOP: each --item takes two numbers, the quantity and the unit price incl. GST.")
+        return 1
+    for key, value in result.items():
+        if key == "totals":
+            for name, amount in value.items():
+                print(f"{name}: ${amount:,.2f}")
+        elif key == "flags":
+            for flag in value:
+                print(f"FLAG: {flag}")
+        elif value:
+            print(f"{key}: {value}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

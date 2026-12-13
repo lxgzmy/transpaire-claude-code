@@ -64,8 +64,14 @@ builder). Claude assists by reading requests, applying rules, and producing
    edit: a label goes with its last line. The same layout pass and gate
    follow, then a scan that nothing of the sample's client is left. Writing
    Gunnedah upgrade lines stays a person's edit.
-3. **Variation Stage 1** (not started). Blocked on transcribing the variation
-   manual into `rules/variation-rules.md` — do not build against guessed rules.
+3. **Variation Stage 1** (rules transcribed 13 Dec 2026, issue #127; no
+   workflow built). `rules/variation-rules.md` (`VR-*`) holds the manual's
+   rules, checked against live OSC and the drive, with open questions for the
+   business. `scripts/variation_plan.py` works out the reference, summary,
+   template and file names and totals, and changes nothing. OSC's API cannot
+   add a variation's workflow, tick its activities, attach its document or
+   raise its alert, so the OSC steps stay a person's; any `Z:` or OSC
+   variation write needs its own owner sign-off first.
 
 General `Z:` drive help (finding files, save-location advice, duplicate reports)
 is **not** a Contract-Admin deliverable — it is the org-level
@@ -129,8 +135,8 @@ scripts, and with `--e2e` before the PR merges.
   output naming (`CD-*`).
 - `reference/` — pointers to the source manuals (kept on `Z:`, never in the repo).
 
-> `rules/job-details.md` and `rules/contract-docs.md` are **transcribed**
-> (pending business review); `rules/variation-rules.md` is still a **stub**. Do
+> All three are **transcribed** (pending business review;
+> `variation-rules.md` since 13 Dec 2026). Do
 > not author skills against guessed rules. `contract-docs.md` carries an open-
 > questions list where the manual and the live drive disagree — worth settling.
 

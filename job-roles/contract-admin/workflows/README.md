@@ -19,8 +19,10 @@ removed 18 Aug 2026 in favour of `/new-contract-template`; its `JD-*` rules in
 
 Planned:
 
-- `variation-stage-1.md` — assist raising a Stage 1 variation. Blocked on
-  transcribing `../rules/variation-rules.md` from the variation manual.
+- `variation-stage-1.md` — assist raising a Stage 1 variation. Rules
+  transcribed (`../rules/variation-rules.md`, issue #127); waiting on the
+  business's answers to its open questions and an owner decision on any `Z:`
+  or OSC write. OSC's API cannot do the workflow, document or alert steps.
 
 > The planned `z-drive-adviser.md` workflow was **retired on 4 Aug 2026**: `Z:`
 > help is company-wide, not role-specific, so it became the org-level

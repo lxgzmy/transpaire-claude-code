@@ -10,7 +10,7 @@ Then transcribe de-identified, testable rules into `../rules/`.
 
 | Source | Location (on Z:) | Version / date | Owner |
 |---|---|---|---|
-| Creating a Variation — Stage 1 | _record Z: path_ | _date_ | Contract Admin |
+| Creating a Variation — Stage 1 (`CREATING A VARIATION - STAGE 1.pdf`) | attached to issue #127; _record Z: path_ (transcribed 13 Dec 2026 into `../rules/variation-rules.md`) | received 25 Nov 2026 | Contract Admin |
 | Contract Administration Discovery record | _record Z: path_ | 23 Jul 2026 | AI consulting team |
 | OSC new-job manual (`OSC new job manual.docx`) | _record Z: path_ (transcribed 1 Aug 2026 into `../rules/job-details.md`) | _record version/date_ | Contract Admin |
 
