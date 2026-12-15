@@ -76,9 +76,16 @@ def run():
     check(totals([]) == {"excluding_gst": Decimal("0.00"), "gst": Decimal("0.00"), "total": Decimal("0.00")},
           "nil cost")
     t = totals([(2, "1650"), (1, 0), ("1", "2557.00")])
-    check(t == {"excluding_gst": Decimal("5324.55"), "gst": Decimal("532.46"), "total": Decimal("5857.01")},
+    check(t == {"excluding_gst": Decimal("5324.55"), "gst": Decimal("532.45"), "total": Decimal("5857.00")},
           f"totals {t}")
     check(plan("26049", "owner", items=[(1, 1100)])["totals"]["excluding_gst"] == Decimal("1000.00"), "plan totals")
+
+    # a variation OSC already holds keeps its reference
+    p = plan("26049", "owner", ["VAR-001", "VAR-002", "VAR-021"], reference="var-002")
+    check(p["reference"] == "VAR-002" and p["spreadsheet"] == "VAR-26049002.xlsx", "held reference kept")
+    stops(lambda: plan("26049", "owner", ["VAR-001"], reference="VAR-002"), "a reference OSC does not hold stops")
+    stops(lambda: plan("26049", "owner", ["VAR-021"], reference="VAR-021"), "an internal number for an owner type stops")
+    stops(lambda: plan("26049", "internal", ["VAR-001"], reference="VAR-001"), "an owner number for an internal type stops")
 
     # the command line
     check(main(["--job", "26049", "--kind", "owner", "--existing", "VAR-001", "--item", "1", "110"]) == 0, "cli ok")

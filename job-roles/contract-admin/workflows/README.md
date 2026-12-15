@@ -21,8 +21,9 @@ Planned:
 
 - `variation-stage-1.md` — assist raising a Stage 1 variation. Rules
   transcribed (`../rules/variation-rules.md`, issue #127); contract admin's
-  answers applied 15 Dec 2026; waiting on an owner decision on any `Z:`
-  or OSC write. OSC's API cannot do the workflow, document or alert steps.
+  answers applied 15 Dec 2026. The `Z:` step is built
+  (`../scripts/variation_folder.py`, owner sign-off 15 Dec 2026); OSC's API
+  cannot do the workflow, document or alert steps, so those stay a person's.
 
 > The planned `z-drive-adviser.md` workflow was **retired on 4 Aug 2026**: `Z:`
 > help is company-wide, not role-specific, so it became the org-level

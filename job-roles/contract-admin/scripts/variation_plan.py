@@ -63,18 +63,41 @@ def next_reference(kind, existing=()):
 
 
 def totals(items):
-    """The template's totals for (qty, unit price incl. GST) rows, in dollars and cents (VR-5.4)."""
+    """The template's totals for (qty, unit price incl. GST) rows, as its cells show them (VR-5.4).
+
+    Each figure is rounded for display only, as Excel does: the GST is a tenth of the unrounded
+    ex-GST amount and the total is the rows' sum, so $5,857.00 shows 5,324.55 + 532.45, not 532.46.
+    """
     inc = sum((Decimal(str(q)) * Decimal(str(p)) for q, p in items), Decimal(0))
-    ex = (inc / Decimal("1.1")).quantize(CENT, ROUND_HALF_UP)
-    gst = (ex * Decimal("0.1")).quantize(CENT, ROUND_HALF_UP)
-    return {"excluding_gst": ex, "gst": gst, "total": ex + gst}
+    ex = inc / Decimal("1.1")
+    return {"excluding_gst": ex.quantize(CENT, ROUND_HALF_UP),
+            "gst": (ex * Decimal("0.1")).quantize(CENT, ROUND_HALF_UP),
+            "total": inc.quantize(CENT, ROUND_HALF_UP)}
 
 
-def plan(job, kind, existing=(), topic="", construction=False, items=()):
+def held_reference(kind, reference, existing=()):
+    """(number, flags) for a variation OSC already holds under this reference (VR-2)."""
+    if kind not in FIRST:
+        raise PlanError(f"The type must be {OWNER} or {INTERNAL}, not {kind!r}.")
+    found = REFERENCE.match(str(reference))
+    if not found:
+        raise PlanError(f"\"{reference}\" is not a VAR-000 reference.")
+    number = int(found.group(1))
+    if number < 1 or (number <= OWNER_LAST) != (kind == OWNER):
+        raise PlanError(f"VAR-{number:03d} is not in the run for this type: owner-side variations are "
+                        "VAR-001 to VAR-020, internal ones VAR-021 onwards (VR-2.2).")
+    held = {int(m.group(1)) for m in map(REFERENCE.match, map(str, existing)) if m}
+    if number not in held:
+        raise PlanError(f"VAR-{number:03d} is not among the references given from OSC. Leave the reference "
+                        "out for a new variation, or read the job's Variations tab again.")
+    return number, []
+
+
+def plan(job, kind, existing=(), topic="", construction=False, items=(), reference=""):
     job = str(job).strip()
     if not re.fullmatch(r"\d{5}", job):
         raise PlanError(f"The file name takes a 5-digit job number; \"{job}\" is not one (VR-5.2).")
-    number, flags = next_reference(kind, existing)
+    number, flags = held_reference(kind, reference, existing) if reference else next_reference(kind, existing)
     reference = f"VAR-{number:03d}"
     if kind == INTERNAL:
         word, document = "Internal Variation", "Variation Template - Internal Variation"

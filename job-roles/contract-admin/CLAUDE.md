@@ -64,14 +64,17 @@ builder). Claude assists by reading requests, applying rules, and producing
    edit: a label goes with its last line. The same layout pass and gate
    follow, then a scan that nothing of the sample's client is left. Writing
    Gunnedah upgrade lines stays a person's edit.
-3. **Variation Stage 1** (rules transcribed 13 Dec 2026, issue #127; no
-   workflow built). `rules/variation-rules.md` (`VR-*`) holds the manual's
+3. **Variation Stage 1** (rules transcribed 13 Dec 2026, issue #127; the
+   `Z:` step built 15 Dec 2026, the OSC steps a person's). `rules/variation-rules.md` (`VR-*`) holds the manual's
    rules, checked against live OSC and the drive, with contract admin's
    answers of 15 Dec 2026 applied (two points still open). `scripts/variation_plan.py` works out the reference, summary,
    template and file names and totals, and changes nothing. OSC's API cannot
    add a variation's workflow, tick its activities, attach its document or
-   raise its alert, so the OSC steps stay a person's; any `Z:` or OSC
-   variation write needs its own owner sign-off first.
+   raise its alert, so the OSC steps stay a person's. **Since 15 Dec 2026
+   (owner sign-off)** `scripts/variation_folder.py` creates the variation's
+   `VAR-00X` folder and filled spreadsheet in the job's `2. VARIATIONS`
+   (VR-5.5): shown first, created on the person's yes, nothing overwritten,
+   moved or deleted. Any OSC variation write needs its own sign-off first.
 
 General `Z:` drive help (finding files, save-location advice, duplicate reports)
 is **not** a Contract-Admin deliverable — it is the org-level
@@ -161,6 +164,12 @@ overwritten, and a signed or executed copy stops the run. That move inside
 the job's own `CONTRACT DOCUMENTATION` is the only business-file move a run
 makes. Issuing, sending, signing, and OSC/DataBuild writes outside the gate
 stay human.
+
+**Sanctioned exception (15 Dec 2026, owner sign-off):** a variation's folder
+and spreadsheet are created in the job's `ESTIMATING\1. SALES\2. VARIATIONS`
+(`rules/variation-rules.md` VR-5.5). The person sees the reference, the path,
+the items and the totals first and says yes. Only a new folder and a new file
+are made; an existing file stops the run.
 
 **DocuSign draft (13 Oct 2026):** after a build contract saves into the job
 folder, `/new-contract-template` creates a DocuSign envelope with

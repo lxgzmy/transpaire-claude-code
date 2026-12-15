@@ -26,7 +26,7 @@ Proof-of-concept, read-only and draft-first. Three workflows:
    from issue #34's Word items 1–9: client/job, detail fields, activities,
    request-email attachments and contacts. OSC writes are approved per call;
    DataBuild is excluded and does not block this intake.
-3. **Variation Stage 1** (rules transcribed 13 Dec 2026, no workflow built) — variation type decision → OSC variation +
+3. **Variation Stage 1** (rules transcribed 13 Dec 2026; folder and spreadsheet step built 15 Dec 2026) — variation type decision → OSC variation +
    workflow templates → Z-Drive Excel variation → OSC document generation → PDF
    filing → staff alert. Rules in `rules/variation-rules.md` (issue #127); the
    OSC steps stay a person's (its API cannot do them), open questions with the business.
