@@ -2,7 +2,8 @@ r"""Self-test for variation_plan.py (rules/variation-rules.md, issue #127).
 
     python test_variation_plan.py
 
-Synthetic values and the forms read from live records on 13 Dec 2026 (no
+Synthetic values, the forms read from live records on 13 Dec 2026 and
+contract admin's answers of 15 Dec 2026 (no
 client, street or staff name). No OSC, no Z:.
 """
 import sys
@@ -44,23 +45,28 @@ def run():
     # VR-3 to VR-6: wording and names per type
     p = plan("26049", "owner", topic=" Change of  Address ")
     check(p["reference"] == "VAR-001" and p["summary"] == "Variation - 001 (Change of Address)", "owner summary")
-    check(p["workflow_template"].startswith("9.1 ") and p["appended_template"].startswith("9.2 "), "owner workflow")
+    check(p["workflow_template"].startswith("9.1 ") and p["appended_templates"].startswith("9.2 ")
+          and "; then 9.3 " in p["appended_templates"], "owner workflow 9.1, 9.2, 9.3")
     check(p["document_template"] == "Variation Template - Post Contract Variation", "owner document template")
     check(p["folder"] == r"ESTIMATING\1. SALES\2. VARIATIONS\VAR-001", "folder")
     check(p["spreadsheet"] == "VAR-26049001.xlsx" and p["pdf"] == "VAR-26049001.pdf", "file names")
-    check(p["alert_subject"] == "Variation - 001" and not p["flags"] and "totals" not in p, "alert, no flags")
+    check('subject "Variation - 001"' in p["alert"] and not p["flags"] and "totals" not in p, "alert, no flags")
+    check(p["osc_document"] == "Document Type Sales Docs, Move Option Move", "owner document type")
 
     p = plan("26049", "owner", ["VAR-001"], construction=True)
     check(p["summary"] == "Building Variation - 002", "building summary, no topic")
     check(p["document_template"].endswith("Building Variation") and p["workflow_template"].startswith("9.1 "),
           "building templates")
-    check(any("Building Variation" in f for f in p["flags"]), "building wording flagged")
+    check(not p["flags"] and "Sales Docs" in p["osc_document"] and "9.3 " in p["appended_templates"],
+          "building: wording kept without a flag (contract admin, 15 Dec 2026), owner-side documents")
 
     p = plan("26035", "internal", ["VAR-021", "VAR-001"], topic="ENERGY", construction=True)
     check(p["summary"] == "Internal Variation - 022 (ENERGY)" and p["spreadsheet"] == "VAR-26035022.xlsx",
           "internal summary and file")
-    check(p["workflow_template"].startswith("9.4 ") and not p["appended_template"] and not p["alert_subject"],
-          "internal workflow, no 9.2, no alert")
+    check(p["workflow_template"].startswith("9.4 - Internal Variation Part 1")
+          and p["appended_templates"].startswith("9.4 - Internal Variation Part 2"), "internal workflow, parts 1 and 2")
+    check(p["osc_document"] == "Document Type Executed Documents, Move Option Move"
+          and "teams involved" in p["alert"], "internal: Executed Documents, staff alerted")
     check(p["document_template"].endswith("Internal Variation"), "internal document template")
 
     stops(lambda: plan("26020.01", "owner"), "a sub-job number stops")

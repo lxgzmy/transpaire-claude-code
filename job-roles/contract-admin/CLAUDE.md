@@ -66,8 +66,8 @@ builder). Claude assists by reading requests, applying rules, and producing
    Gunnedah upgrade lines stays a person's edit.
 3. **Variation Stage 1** (rules transcribed 13 Dec 2026, issue #127; no
    workflow built). `rules/variation-rules.md` (`VR-*`) holds the manual's
-   rules, checked against live OSC and the drive, with open questions for the
-   business. `scripts/variation_plan.py` works out the reference, summary,
+   rules, checked against live OSC and the drive, with contract admin's
+   answers of 15 Dec 2026 applied (two points still open). `scripts/variation_plan.py` works out the reference, summary,
    template and file names and totals, and changes nothing. OSC's API cannot
    add a variation's workflow, tick its activities, attach its document or
    raise its alert, so the OSC steps stay a person's; any `Z:` or OSC

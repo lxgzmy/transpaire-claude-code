@@ -8,41 +8,46 @@ testable; the ones a script can decide are in `../scripts/variation_plan.py`
 
 **Checked 13 Dec 2026** against the production OnSite Companion (read-only: 26
 variations on 7 jobs, their activities and documents, the reason and approval
-lists) and 21 jobs' `2. VARIATIONS` folders on `Z:`. Where the live record
-differs from the manual, the rule says so and the point is listed under
-[Open questions](#open-questions). Pending business review.
+lists) and 21 jobs' `2. VARIATIONS` folders on `Z:`. **Contract admin answered
+the open questions on 15 Dec 2026**; a rule that rests on an answer says so.
+Two points are still open, listed at the end.
 
 Stage 1 ends when the variation document is ready for a staff member to send
 to the owner. Claude sends nothing to an owner.
 
 ## VR-1 Variation type
 
-1. **Post Contract Variation / Building Variation**: a change the owner must
-   acknowledge. References run `VAR-001`, `VAR-002` onwards.
-2. **Internal Variation**: an amendment only staff need to know about.
-   References run `VAR-021`, `VAR-022` onwards.
-3. Which type a request is, is a person's call. A variation raised for the
-   owner while the job is in construction is a Building Variation (VR-3.2).
+Three types, and the wording of each is kept (contract admin, 15 Dec 2026):
+
+1. **Variation**: a change after the contract is executed and before
+   construction starts. Raised from the owner's side or the builder's.
+2. **Building Variation**: a change during construction. Raised from either
+   side, mostly the builder's.
+3. **Internal Variation**: a change the builder raises that the client does
+   not need to be told about.
+4. Which type a request is, is a person's call; the script takes the type and
+   whether the job is in construction as given.
 
 ## VR-2 Reference
 
 1. The reference is `VAR-` plus three digits (`VAR-001`), no spaces.
-2. The next reference is one above the highest the job already holds in that
-   type's range (001–020 owner, 021 up internal), read from the job's
-   Variations tab in OSC. A gap is not filled.
-3. A reference OSC holds in another form (one live record reads `VAR - 021`)
+2. Variations and Building Variations share one run: `VAR-001`, `002`, `003`
+   onwards. Internal Variations run `VAR-021`, `022`, `023` onwards.
+3. The next reference is one above the highest the job already holds in that
+   run, read from the job's Variations tab in OSC. A gap is not filled.
+4. A reference OSC holds in another form (one live record reads `VAR - 021`)
    counts as its number and is flagged.
-4. The manual does not say what follows `VAR-020` for an owner variation. The
-   script stops there for a person.
+5. What an owner-side variation takes after `VAR-020` is not settled (open
+   question 1). The script stops there for a person.
 
 ## VR-3 Variation Summary
 
-1. Owner variation, post contract: `Variation - 001 (Topic)`.
-2. Owner variation, raised in construction: `Building Variation - 001 (Topic)`.
-3. Internal: `Internal Variation - 021 (Topic)`.
+1. Variation: `Variation - 001 (Topic)`.
+2. Building Variation: `Building Variation - 001 (Topic)`.
+3. Internal Variation: `Internal Variation - 021 (Topic)`.
 4. The number is the reference's. Live records use a plain hyphen, and the
-   topic is often in capitals or left out (15 of 26 have none); the script
-   keeps the topic as given and leaves it out when none is given.
+   topic is often in capitals or left out; the script keeps the topic as
+   given and leaves it out when none is given.
 
 ## VR-4 OSC variation record
 
@@ -50,15 +55,18 @@ to the owner. Claude sends nothing to an owner.
 2. Start Date is the day it is raised; Approval stays `Pending`; Reason stays
    the default `VO - Variation Order` (all 26 live records). Costs stay $0.00
    at this point.
-3. Workflow Template (pencil icon → Workflow Template Selector):
-   owner variation → `9.1 - Post Contract Variation - Initial Request`;
-   internal → `9.4 - Internal Variation Part 1`. Only the first template is
-   added now; the workflow prompts for the others.
+3. Workflow Template (pencil icon → Workflow Template Selector). Only the
+   first template is added now; the workflow prompts for the others:
+   - Variation and Building Variation: `9.1 - Post Contract Variation -
+     Initial Request`, then `9.2 - Pre Acceptance` at `APPEND Pre-Signature
+     Variation Template`, then `9.3 - Post Acceptance` at `APPEND
+     Post-Signature Variation Template`.
+   - Internal Variation: `9.4 - Internal Variation Part 1`, then `9.4 -
+     Internal Variation Part 2` at `APPEND Internal Variation Template`.
 4. Activities are completed top down from the Completion cell, each `Ok` or
    `N/A`; an activity's questions are answered `Comp` or `N/A`.
-5. When 9.1 reaches `APPEND Pre-Signature Variation Template`: Add Workflow →
-   Insert Workflow Template (Link Pred's) → Link Pred's →
-   `9.2 - Post Contract Variation - Pre Acceptance`.
+5. A template is appended with Add Workflow → Insert Workflow Template (Link
+   Pred's) → Link Pred's.
 
 ## VR-5 Variation folder and spreadsheet (`Z:`)
 
@@ -67,8 +75,8 @@ to the owner. Claude sends nothing to an owner.
    its Excel file.
 2. Copy `VARIATION TEMPLATE - COPY INTO VARIATION.xlsx` (in `2. VARIATIONS`)
    into it and rename it `VAR-<5-digit job number><3-digit number>`:
-   `VAR-26049001.xlsx`. The manual also writes this `VAR-26049/001`; a file
-   name cannot hold the slash, and every live file is the 8-digit form.
+   `VAR-26049001.xlsx`. No slash or second hyphen: every live file is the
+   8-digit form, and contract admin's samples are too.
 3. One row per item: Item number, Description, QTY, Unit Price (incl. GST).
    Unused item rows are deleted. A blank line is left at the end of an item's
    wording so the items sit apart in the finished document. A nil-cost item
@@ -89,16 +97,27 @@ to the owner. Claude sends nothing to an owner.
 3. Check the Word document's format, wording and spelling, then File → Save as
    Adobe PDF into the variation folder under the spreadsheet's name
    (`VAR-26049001.pdf`).
-4. Drag the PDF into Variation Documents: Document Type `Sales Docs`, Move
-   Option `Move`, Attach. Then Save & Refresh on the job.
+4. Drag the PDF into Variation Documents, Move Option `Move`, Attach, then
+   Save & Refresh on the job. `Move` is right: the copy staff refer to is the
+   one in OSC, not the one on `Z:` (contract admin, 15 Dec 2026).
+5. Document Type: `Sales Docs` for a Variation or Building Variation (the
+   copy issued to the client to confirm). `Executed Documents` for an
+   Internal Variation: it has no signing step, so the saved copy is the final
+   one (contract admin, 15 Dec 2026).
+6. Later documents keep the same name with a suffix: `VAR-26049001
+   COUNTERSIGNED` (the executed variation) and `VAR-26049001 CONTRACT REPORT`
+   (the variation report from DataBuild). Both are after Stage 1.
 
-## VR-7 Hand over to send
+## VR-7 Hand over
 
-1. Tick the activities up to `Send Variation Document to Client`.
-2. On that activity add a message of type `Alert` to the staff member who
-   sends it: subject `Variation - 001`, a line saying the variation is ready
-   to be sent to the owner.
-3. Who receives the alert is not fixed by the manual; a person names them.
+1. Variation and Building Variation: tick the activities up to `Send
+   Variation Document to Client`, then on that activity add a message of type
+   `Alert` to the staff member who sends it: subject `Variation - 001`, a
+   line saying the variation is ready to be sent to the owner.
+2. Internal Variation: staff are alerted too, by an OSC alert or an email, to
+   the teams involved (contract admin, 15 Dec 2026).
+3. Who receives an alert is case by case; a person names them. No staff name
+   is kept in this repo.
 4. Sending to the owner, and everything after it, is outside Stage 1.
 
 ## What Claude can do
@@ -111,22 +130,14 @@ it would have no workflow, so VR-4, VR-6 and VR-7 stay a person's steps in
 OSC, and the gate allows no variation change.
 
 `variation_plan.py` works out VR-2, VR-3, the template names, the folder and
-file names and the totals from what a person supplies, and changes nothing.
-Creating the folder or the spreadsheet on `Z:`, or any OSC variation write,
-needs its own owner sign-off before it is built.
+file names, the document type and the totals from what a person supplies, and
+changes nothing. Creating the folder or the spreadsheet on `Z:`, or any OSC
+variation write, needs its own owner sign-off before it is built.
 
 ## Open questions
 
-1. **Building Variation wording (VR-3.2).** None of the 26 live summaries uses
-   it, on construction jobs included. Is it still wanted?
-2. **PDF after attaching (VR-6.4).** The manual's `Move` leaves only the Excel
-   file in the folder; all 16 `VAR-001` folders checked hold the PDF as well.
-   Copy, or a signed copy saved back?
-3. **Internal variation document type.** The one internal variation's
-   document checked sits under `Executed Documents`, not `Sales Docs`.
-4. **Internal workflow.** The manual covers 9.1/9.2 step by step; 9.4 Part 1
-   on a live record reads: Create Variation within Spreadsheet Template, Save
-   Internal Variation to OSC, Approve Variation within OSC, APPEND Internal
-   Variation Template. No alert step is described for it.
-5. **After `VAR-020`** for an owner variation (VR-2.4), and the file name for
-   a sub-job (`26020.01`), which is not five digits.
+1. **After `VAR-020`.** Owner-side references run on from `VAR-001` and
+   internal ones start at `VAR-021`; the answer of 15 Dec 2026 does not say
+   what a job's 21st owner-side variation takes.
+2. **Sub-job file name.** The file name takes the job number; a sub-job's
+   (`26020.01`) is not five digits and no sample covers it.

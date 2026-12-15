@@ -82,8 +82,8 @@ Retired:
 Planned:
 
 - **`ca-email-intake`** — variation-request flavour of intake. Rules transcribed 13 Dec 2026
-  (`rules/variation-rules.md`); not proposed until its open questions are
-  answered.
+  (`rules/variation-rules.md`); answered by contract admin 15 Dec 2026; not proposed
+  until the owner decides on any `Z:` or OSC variation write.
 
 ## Where `/new-contract-template` saves its documents
 
