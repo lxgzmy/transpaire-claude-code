@@ -153,6 +153,16 @@ skills are scoped to that folder and must not leak into another role.
   or version, or names its own client, lot, street or price. The Word layout
   pass and the quality gate stand before the save, and a scan after it
   checks that nothing of the sample's client is left.
+- **Sanctioned exception (15 Dec 2026, issue #127, owner sign-off):** for a
+  Stage 1 variation Claude creates the `VAR-00X` folder and the filled
+  spreadsheet in the job's `ESTIMATING\1. SALES\2. VARIATIONS`
+  (`job-roles/contract-admin/rules/variation-rules.md` VR-5.5). It shows the
+  reference, the path, the items and the totals first and creates them on the
+  person's yes. Only a new folder and a new file are made: nothing is
+  overwritten, moved or deleted, a file already there stops the run, and a
+  failed save is taken back. The item wording is the person's or the
+  request's. Every OSC variation step, and sending to the owner, stays a
+  person's.
 
 ## Security posture
 
@@ -188,7 +198,9 @@ skills are scoped to that folder and must not leak into another role.
   there. **Propose any new skill before creating it.** Contract-Admin skill:
   `new-contract-template` (contract request → filled contract templates, saved
   with routed destinations per CD-7.7 — unprefixed because that name was
-  requested; see the role's `skills/README.md`). The earlier `ca-new-job` EOI
+  requested; see the role's `skills/README.md`) and, since 15 Dec 2026,
+  `ca-variation` (a Stage 1 variation's folder and spreadsheet in the job
+  folder, previewed first, created on the person's yes). The earlier `ca-new-job` EOI
   intake skill was retired 18 Aug 2026 in its favour. Since 11 September 2026,
   `/new-contract-template` includes OSC intake, following issue #34's Word
   fields and steps. Since 13 October 2026 (owner approval) it writes to the

@@ -84,7 +84,25 @@ Three types, and the wording of each is kept (contract admin, 15 Dec 2026):
 4. The template works the totals: row total = QTY × Unit Price;
    `Total this Variation Excluding GST` = sum of row totals ÷ 1.1;
    `GST Amount for this Variation` = that × 0.1;
-   `This Variation Total Amount` = the two added.
+   `This Variation Total Amount` = the two added. Each cell rounds for
+   display only, so the three shown can differ by a cent from one another.
+5. **Claude creates the folder and the spreadsheet** (owner sign-off,
+   15 Dec 2026; `variation_folder.py`). It shows what it will create first
+   and creates it on the person's yes. The spreadsheet is the job's own
+   template with the items written in, laid out as staff leave it: one row
+   per item, one blank row, the three totals. It stops, creating nothing,
+   when:
+   - the job folder is not found exactly once, or is only under `CANCELLED`;
+   - the job has no `2. VARIATIONS` folder or no template in it;
+   - the template is not the one the step was built on;
+   - the `VAR` folder already holds a file of that name (nothing is
+     overwritten, moved or deleted);
+   - the reference is one of the two unsettled cases (open questions).
+6. The reference comes from the job's Variations tab in OSC: a variation
+   already there keeps its reference; a new one takes the next number, and
+   `VAR` folders on the drive count too, flagged when OSC was not given them.
+7. The wording of each item is the person's or the request's. The step
+   writes what it is given.
 
 ## VR-6 Variation document
 
@@ -131,8 +149,9 @@ OSC, and the gate allows no variation change.
 
 `variation_plan.py` works out VR-2, VR-3, the template names, the folder and
 file names, the document type and the totals from what a person supplies, and
-changes nothing. Creating the folder or the spreadsheet on `Z:`, or any OSC
-variation write, needs its own owner sign-off before it is built.
+changes nothing. `variation_folder.py` creates the variation's folder and
+spreadsheet on `Z:` (VR-5.5), the one variation write Claude makes. Any OSC
+variation write needs its own owner sign-off before it is built.
 
 ## Open questions
 

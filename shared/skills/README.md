@@ -66,6 +66,9 @@ by explicit request — see the role's README).
 
 ## Role-scoped, listed here only because the name has no role prefix
 
+- **ca-variation** (Contract Admin, in `.claude/skills/`) — a Stage 1 variation's
+  folder and filled spreadsheet in the job folder, previewed first. Documented in
+  [job-roles/contract-admin/skills/README.md](../../job-roles/contract-admin/skills/README.md).
 - **new-contract-template** (Contract Admin, in `.claude/skills/`) — build contract
   request → filled contract templates. Despite the unprefixed name this is **not**
   a cross-role skill: it is Contract Admin's, and it is documented in
