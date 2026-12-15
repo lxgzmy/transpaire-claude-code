@@ -70,6 +70,14 @@ Built:
   Renaming it `ca-new-contract-template` would match the convention below —
   worth settling before anyone learns the current name.
 
+- **`ca-variation`** (registered in `.claude/skills/ca-variation/`, 15 Dec
+  2026, owner approval) — invoke as `/ca-variation`, or ask to raise a
+  variation for a job. Reads the job and its variations from OSC (read-only),
+  previews the reference, summary, path, items and totals, and on the
+  person's yes runs `../scripts/variation_folder.py --write` to create the
+  `VAR-00X` folder and spreadsheet in the job's `2. VARIATIONS`
+  (`../rules/variation-rules.md` VR-5.5). The OSC steps stay the person's.
+
 Retired:
 
 - **`ca-new-job`** (removed 18 Aug 2026) — EOI intake → OSC draft sheets →
@@ -81,9 +89,9 @@ Retired:
 
 Planned:
 
-- **`ca-email-intake`** — variation-request flavour of intake. Rules transcribed 13 Dec 2026
-  (`rules/variation-rules.md`); answered by contract admin 15 Dec 2026; not proposed
-  until the owner decides on any `Z:` or OSC variation write.
+- **`ca-email-intake`** — variation-request flavour of intake (reading the
+  request email into the items). Not proposed yet; `/ca-variation` takes the
+  items from the person.
 
 ## Where `/new-contract-template` saves its documents
 

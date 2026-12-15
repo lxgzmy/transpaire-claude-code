@@ -198,7 +198,9 @@ skills are scoped to that folder and must not leak into another role.
   there. **Propose any new skill before creating it.** Contract-Admin skill:
   `new-contract-template` (contract request → filled contract templates, saved
   with routed destinations per CD-7.7 — unprefixed because that name was
-  requested; see the role's `skills/README.md`). The earlier `ca-new-job` EOI
+  requested; see the role's `skills/README.md`) and, since 15 Dec 2026,
+  `ca-variation` (a Stage 1 variation's folder and spreadsheet in the job
+  folder, previewed first, created on the person's yes). The earlier `ca-new-job` EOI
   intake skill was retired 18 Aug 2026 in its favour. Since 11 September 2026,
   `/new-contract-template` includes OSC intake, following issue #34's Word
   fields and steps. Since 13 October 2026 (owner approval) it writes to the

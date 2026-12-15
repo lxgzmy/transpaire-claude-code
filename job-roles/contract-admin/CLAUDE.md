@@ -74,7 +74,7 @@ builder). Claude assists by reading requests, applying rules, and producing
    (owner sign-off)** `scripts/variation_folder.py` creates the variation's
    `VAR-00X` folder and filled spreadsheet in the job's `2. VARIATIONS`
    (VR-5.5): shown first, created on the person's yes, nothing overwritten,
-   moved or deleted. Any OSC variation write needs its own sign-off first.
+   moved or deleted. Skill `/ca-variation`. Any OSC variation write needs its own sign-off first.
 
 General `Z:` drive help (finding files, save-location advice, duplicate reports)
 is **not** a Contract-Admin deliverable — it is the org-level
